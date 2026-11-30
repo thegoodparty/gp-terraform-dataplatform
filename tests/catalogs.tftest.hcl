@@ -277,14 +277,12 @@ run "the_hubspot_loader_reaches_raw_hubspot_and_no_further" {
     error_message = "raw.hubspot is owned by ingestor, not by whoever created it in the console."
   }
 
-  # A schema grant of SELECT or MODIFY inherits to every table in raw.hubspot,
-  # contacts and emails included, and the table grants would add nothing on top.
+  # Exactly two privileges, in both directions: anything more inherits to every table in
+  # raw.hubspot (contacts and emails included), and anything less means the loader cannot
+  # create its landing tables or reach the schema at all.
   assert {
-    condition = length(setsubtract(
-      databricks_grant.raw_hubspot_hubspot_ingestor.privileges,
-      ["USE_SCHEMA", "CREATE_TABLE"]
-    )) == 0
-    error_message = "The loader's schema grant must be USE_SCHEMA and CREATE_TABLE only: anything more inherits to every table, including emails."
+    condition     = toset(databricks_grant.raw_hubspot_hubspot_ingestor.privileges) == toset(["USE_SCHEMA", "CREATE_TABLE"])
+    error_message = "The loader's schema grant must be exactly USE_SCHEMA and CREATE_TABLE: more inherits to every table, less stops it creating or reaching its tables."
   }
 
   assert {

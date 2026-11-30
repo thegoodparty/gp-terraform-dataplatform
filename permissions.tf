@@ -463,11 +463,14 @@ resource "databricks_permissions" "sql_warehouse_starter" {
     permission_level = "CAN_USE"
   }
 
-  # Edge to the SPs' workspace assignments so the workspace-scoped grant doesn't run before
-  # they're workspace members (matches sigma_pov/agent below).
+  # Edge to the SPs' and groups' workspace assignments so the workspace-scoped grant doesn't run
+  # before they're workspace members (matches sigma_pov/agent below). The assignment, not just
+  # the group: a display_name reference carries no ordering, so without this the permissions API
+  # can be asked for a group that is not yet assigned to the workspace.
   depends_on = [
     databricks_mws_permission_assignment.airflow,
     databricks_mws_permission_assignment.product_analytics,
+    databricks_mws_permission_assignment.hubspot_ingestor,
     databricks_group.role_analyst,
     databricks_group.hubspot_ingestor,
   ]
