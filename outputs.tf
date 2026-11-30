@@ -159,3 +159,8 @@ output "bifrost_usage_external_location_url" {
   description = "The export prefix as Unity Catalog sees it; pairs with the loader's bifrost_export_bucket and bifrost_export_prefix Airflow Variables."
   value       = databricks_external_location.bifrost_usage.url
 }
+
+output "sheriff_databricks_application_id" {
+  description = "Application id of the sheriff-databricks SP, for its manager grants and the sheriff secret."
+  value       = databricks_service_principal.sheriff.application_id
+}
