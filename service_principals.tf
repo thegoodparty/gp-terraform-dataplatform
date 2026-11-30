@@ -160,6 +160,28 @@ resource "databricks_mws_permission_assignment" "gp_api" {
   permissions  = ["USER"]
 }
 
+# The delegate SP: one principal for both the Swarm agent and the PR reviewer.
+# An account admin creates its OAuth M2M secret by hand after apply. Its only
+# role is analyst (roles.tf): it reads prod masked and, like any analyst, can
+# create its own schemas in dev. The secret is scoped `sql`, not the
+# read-only scope, which also blocks governance.pseudonym(); Terraform does not
+# record that scope, so regenerating the secret is a change to review.
+resource "databricks_service_principal" "delegate" {
+  provider     = databricks.account
+  display_name = "sp_delegate"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "delegate" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_service_principal.delegate.id
+  permissions  = ["USER"]
+}
+
 # GitHub OIDC federation for this repo's CI, which runs as the github-action SP
 # (data source in groups.tf). One subject per caller: PR plans, Deploy's plan on
 # main, and the apply job, which runs in the `production` environment.

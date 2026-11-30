@@ -256,3 +256,22 @@ run "ingestion_pipelines_run_as_ingestor" {
     error_message = "The metastore's pre-existing grants must stay listed, or apply revokes them."
   }
 }
+
+run "ingestor_may_use_the_hubspot_connection" {
+  command = plan
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.foreign_connection == "hubspot_lakeflow"
+    error_message = "The HubSpot pipeline runs as ingestor and reads the hubspot_lakeflow connection."
+  }
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.principal == databricks_group.role_ingestor.display_name
+    error_message = "The grant belongs to the ingestor role, not to a person or a dedicated principal."
+  }
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "USE_CONNECTION and nothing else: the pipeline uses the connection, it does not administer it."
+  }
+}
