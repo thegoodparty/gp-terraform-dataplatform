@@ -8,12 +8,12 @@
 # exist before a Deploy runs this file, and README carries that order.
 #
 # TO is the analyst group and nothing else. The four higher roles are nested
-# inside it, so analyst's reach is all five, and EXCEPT pii_viewer takes
-# pii_viewer and the transformer nested inside it back out. Note which roles that
-# leaves masked: ingestor and admin are nested in analyst only, not in
-# pii_viewer, so they are subject to these policies like analyst is. The platform
-# admins sit in ingestor to set up ingestion pipelines, so they read the marts
-# masked too.
+# inside it, so analyst's reach is all five, and EXCEPT takes pii_viewer and the
+# transformer nested inside it back out. Note which roles that leaves masked:
+# ingestor and admin are nested in analyst only, not in pii_viewer, so they are
+# subject to these policies like analyst is. The platform admins sit in ingestor
+# to set up ingestion pipelines, so they read the marts masked too, apart from
+# the ones who are also data engineers and so excepted below.
 #
 # pii_services and ingestor are deliberately absent from EXCEPT. The first does
 # not exist yet and arrives in the catalog split, and a policy cannot name a
@@ -33,6 +33,14 @@ locals {
       function_name = "redact"
     }
   }
+
+  # Data engineers build and debug dbt as themselves, and the masks blank the
+  # sources those builds read. Drop them from here once a pii_viewer switch
+  # works for dbt development runs.
+  policy_except_principals = [
+    databricks_group.role_pii_viewer.display_name,
+    data.databricks_group.data_engineers.display_name,
+  ]
 }
 
 resource "databricks_policy_info" "mask_columns" {
@@ -46,7 +54,7 @@ resource "databricks_policy_info" "mask_columns" {
   policy_type        = "POLICY_TYPE_COLUMN_MASK"
   for_securable_type = "TABLE"
   to_principals      = [databricks_group.role_analyst.display_name]
-  except_principals  = [databricks_group.role_pii_viewer.display_name]
+  except_principals  = local.policy_except_principals
 
   match_columns = [{
     condition = each.value.condition
@@ -83,7 +91,7 @@ resource "databricks_policy_info" "closed_until_classified" {
   policy_type        = "POLICY_TYPE_ROW_FILTER"
   for_securable_type = "TABLE"
   to_principals      = [databricks_group.role_analyst.display_name]
-  except_principals  = [databricks_group.role_pii_viewer.display_name]
+  except_principals  = local.policy_except_principals
 
   when_condition = "not has_tag_value('classified', 'true')"
 
