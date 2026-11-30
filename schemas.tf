@@ -118,3 +118,30 @@ resource "databricks_schema" "raw_amplitude" {
 
   depends_on = [databricks_grants.catalog_raw]
 }
+
+# Created by the HubSpot Lakeflow Connect pipeline's first load on 2026-11-30;
+# imported so its owner lives in Terraform rather than in a hand-run `alter
+# schema`, as raw.amplitude above. The comment and properties are a deliberate
+# in-place update: the schema was hand-created with a different comment.
+import {
+  to = databricks_schema.raw_hubspot
+  id = "raw.hubspot"
+}
+
+resource "databricks_schema" "raw_hubspot" {
+  catalog_name = databricks_catalog.raw.name
+  name         = "hubspot"
+  owner        = databricks_group.role_ingestor.display_name
+  comment      = "HubSpot tables from the Lakeflow Connect pipeline, plus the companion loader's landing tables"
+
+  properties = {
+    managed_by = "terraform"
+    purpose    = "raw_source"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [databricks_grants.catalog_raw]
+}

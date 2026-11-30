@@ -85,6 +85,14 @@ override_resource {
     id = "2222222222"
   }
 }
+
+override_resource {
+  target          = databricks_group.hubspot_ingestor
+  override_during = plan
+  values = {
+    id = "3333333333"
+  }
+}
 override_resource {
   target = databricks_sql_endpoint.sigma
 }
@@ -95,6 +103,10 @@ override_resource {
 
 override_resource {
   target = databricks_schema.raw_amplitude
+}
+
+override_resource {
+  target = databricks_schema.raw_hubspot
 }
 
 
@@ -254,6 +266,53 @@ run "ingestion_pipelines_run_as_ingestor" {
       keys(local.metastore_grants)
     )) == 0
     error_message = "The metastore's pre-existing grants must stay listed, or apply revokes them."
+  }
+}
+
+run "the_hubspot_loader_reaches_raw_hubspot_and_no_further" {
+  command = plan
+
+  assert {
+    condition     = databricks_schema.raw_hubspot.owner == "ingestor"
+    error_message = "raw.hubspot is owned by ingestor, not by whoever created it in the console."
+  }
+
+  # Exactly two privileges, in both directions: anything more inherits to every table in
+  # raw.hubspot (contacts and emails included), and anything less means the loader cannot
+  # create its landing tables or reach the schema at all.
+  assert {
+    condition     = toset(databricks_grant.raw_hubspot_hubspot_ingestor.privileges) == toset(["USE_SCHEMA", "CREATE_TABLE"])
+    error_message = "The loader's schema grant must be exactly USE_SCHEMA and CREATE_TABLE: more inherits to every table, less stops it creating or reaching its tables."
+  }
+
+  assert {
+    condition     = !contains(databricks_grant.raw_hubspot_hubspot_ingestor.privileges, "SELECT") && !contains(databricks_grant.raw_hubspot_hubspot_ingestor.privileges, "MODIFY")
+    error_message = "The loader owns the tables it creates, so it needs neither SELECT nor MODIFY on them."
+  }
+
+  # USE_SCHEMA at catalog level would reach every raw schema, raw.amplitude included.
+  assert {
+    condition     = contains(local.raw_catalog_grants["hubspot_ingestor"].privileges, "USE_CATALOG") && !contains(local.raw_catalog_grants["hubspot_ingestor"].privileges, "USE_SCHEMA")
+    error_message = "The loader holds USE_CATALOG only on raw; catalog-level USE_SCHEMA reaches every raw schema."
+  }
+
+  assert {
+    condition     = !contains(local.raw_catalog_grants["hubspot_ingestor"].privileges, "CREATE_SCHEMA")
+    error_message = "The loader must not create schemas on raw; it writes inside raw.hubspot only."
+  }
+
+  # The activity reads are the four tables the worklist query uses.
+  assert {
+    condition = toset(keys(databricks_grant.raw_hubspot_activity_select)) == toset(["calls", "meetings", "notes", "tasks"])
+    error_message = "The loader reads the four activity tables and nothing else."
+  }
+
+  # The membership names the HubSpot group and not the shared ingestor, which is
+  # the whole point of a per-source principal. Both ids are fixed above so this
+  # compares at plan time.
+  assert {
+    condition     = databricks_group_member.hubspot_loader.group_id == "3333333333"
+    error_message = "The HubSpot loader is a per-source principal; it must join hubspot_ingestor, never the shared ingestor."
   }
 }
 
