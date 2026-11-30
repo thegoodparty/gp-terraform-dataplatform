@@ -1,0 +1,182 @@
+# =============================================================================
+# gp-api Postgres CDC (Lakeflow Connect)
+# =============================================================================
+# One integrated CDC pipeline per environment reads gp-api's Aurora replication
+# slot and writes schema public into raw (raw.gp_api_dev, raw.gp_api). The
+# Unity Catalog connection, the Aurora role's password and the replication slot
+# are made by hand (README), because a connection resource would put the
+# Postgres password in state. The raw schemas are created by hand and handed to
+# ingestor, as for every other source.
+
+locals {
+  gp_api_cdc = {
+    dev = {
+      schema = "gp_api_dev"
+    }
+    prod = {
+      schema = "gp_api"
+    }
+  }
+
+  gp_api_cdc_connected = {
+    for env, cdc in local.gp_api_cdc : env => cdc
+    if contains(var.gp_api_cdc_connected_envs, env)
+  }
+
+  # Secret columns that never land in raw. Adding one is a one-line change here,
+  # followed by a full refresh of that table in the same update. Never list a
+  # key column: the table fails with INGESTION_GATEWAY_KEY_COLUMN_NOT_SELECTED.
+  gp_api_cdc_excluded_columns = {
+    user = [
+      "password",
+      "password_reset_token",
+    ]
+    peerly_phone_list = [
+      "token",
+    ]
+    outreach_email_sender = [
+      "pending_forward_token_hash",
+    ]
+  }
+}
+
+# Holds postgres-password, which create-gp-api-cdc-connection.sh resolves inside
+# Databricks. The value is put by hand and never passes through Terraform.
+resource "databricks_secret_scope" "gp_api_cdc" {
+  for_each = local.gp_api_cdc
+  name     = "gp-api-lakeflow-${each.key}"
+}
+
+moved {
+  from = databricks_secret_scope.gp_api_mirror
+  to   = databricks_secret_scope.gp_api_cdc
+}
+
+# Everything below needs the connection, and a continuous pipeline starts the
+# moment it is created, so an env joins gp_api_cdc_connected_envs only once its
+# connection, raw schema and replication slot exist.
+
+resource "databricks_secret_acl" "gp_api_cdc_ingestor" {
+  for_each   = local.gp_api_cdc_connected
+  scope      = databricks_secret_scope.gp_api_cdc[each.key].name
+  principal  = databricks_group.role_ingestor.display_name
+  permission = "READ"
+}
+
+# Databricks requires USE_CONNECTION of whoever creates the pipelines (this
+# repo's CI, as github-action) as well as of the principal they run as.
+# Singular grants because databricks_grants rejects USE_CONNECTION on a
+# connection: databricks/terraform-provider-databricks#5398.
+resource "databricks_grant" "gp_api_cdc_connection_ingestor" {
+  for_each           = local.gp_api_cdc_connected
+  foreign_connection = "gp_api_cdc_${each.key}"
+  principal          = databricks_group.role_ingestor.display_name
+  privileges         = ["USE_CONNECTION"]
+}
+
+resource "databricks_grant" "gp_api_cdc_connection_github_action" {
+  for_each           = local.gp_api_cdc_connected
+  foreign_connection = "gp_api_cdc_${each.key}"
+  principal          = data.databricks_service_principal.github_action.application_id
+  privileges         = ["USE_CONNECTION"]
+}
+
+resource "databricks_pipeline" "gp_api_cdc" {
+  for_each = local.gp_api_cdc_connected
+  name     = "gp-api-${each.key}-cdc"
+  catalog  = databricks_catalog.raw.name
+  schema   = each.value.schema
+  channel  = "CURRENT"
+  # A stopped pipeline leaves the slot unread, and Aurora keeps every change
+  # log segment until it is read.
+  continuous = true
+  serverless = var.gp_api_cdc_serverless[each.key]
+
+  configuration = {
+    "pipelines.gateway.postgresql.partialRowUpdateMode" = "PIPELINE_LEVEL_ENFORCED"
+  }
+
+  ingestion_definition {
+    connection_name = "gp_api_cdc_${each.key}"
+    connector_type  = "CDC"
+
+    objects {
+      schema {
+        source_catalog      = "gpdb"
+        source_schema       = "public"
+        destination_catalog = databricks_catalog.raw.name
+        destination_schema  = each.value.schema
+      }
+    }
+
+    dynamic "objects" {
+      for_each = local.gp_api_cdc_excluded_columns
+      content {
+        table {
+          source_catalog      = "gpdb"
+          source_schema       = "public"
+          source_table        = objects.key
+          destination_catalog = databricks_catalog.raw.name
+          destination_schema  = each.value.schema
+          table_configuration {
+            exclude_columns = objects.value
+          }
+        }
+      }
+    }
+
+    # gp-api's Prisma migration creates the publication; the slot script
+    # creates the slot.
+    source_configurations {
+      catalog {
+        source_catalog = "gpdb"
+        postgres {
+          slot_config {
+            slot_name        = "databricks_lakeflow"
+            publication_name = "databricks_lakeflow"
+          }
+        }
+      }
+    }
+
+    table_configuration {
+      scd_type = "SCD_TYPE_1"
+      # Added and dropped columns and truncates re-copy the table instead of
+      # stopping the pipeline.
+      auto_full_refresh_policy {
+        enabled            = true
+        min_interval_hours = 1
+      }
+    }
+
+    full_refresh_window {
+      start_hour   = 9
+      time_zone_id = "UTC"
+    }
+  }
+
+  event_log {
+    catalog = databricks_catalog.raw.name
+    schema  = each.value.schema
+    name    = "gp_api_cdc_event_log"
+  }
+
+  notification {
+    email_recipients = var.gp_api_cdc_notification_emails
+    alerts = [
+      "on-update-failure",
+      "on-update-fatal-failure",
+      "on-flow-failure",
+    ]
+  }
+
+  run_as {
+    group_name = databricks_group.role_ingestor.display_name
+  }
+
+  depends_on = [
+    databricks_grant.gp_api_cdc_connection_ingestor,
+    databricks_grant.gp_api_cdc_connection_github_action,
+    databricks_secret_acl.gp_api_cdc_ingestor,
+  ]
+}

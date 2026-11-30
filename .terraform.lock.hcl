@@ -26,17 +26,16 @@ provider "registry.terraform.io/astronomer/astro" {
 }
 
 provider "registry.terraform.io/databricks/databricks" {
-  version     = "1.104.0"
-  constraints = "~> 1.50"
+  version     = "1.145.0"
+  constraints = "~> 1.145"
   hashes = [
-    "h1:46RauhPzx3/tTNAm240NHYSzOOoLcwQkv3YWumGT70I=",
-    "h1:LR2cwOBh8WuAOmo4SNTHl4nVwIat0KW1VTOps8/Bncg=",
-    "zh:1017be8c3f40ab895e54e4e20aff28b38ff0bb14e31f303a26b7e36f50693f68",
-    "zh:34cec3190716a53d67b794824ebff5da5d6928c2cea5442b7848c35a636ffa83",
-    "zh:60efb88f8789afff28fc0dbe59c8ea09871a99cd0e748bb3dc543d6c71ca150d",
-    "zh:66a20ab10f751268813cede9fab5bdd2a8be1b43ea8ab0882fef9c2383b30c98",
-    "zh:bfef69d0137e9c295be3169f1dc7a08047499c1094b6487e8f219bc18ae93ef8",
-    "zh:faccac9fbb7a39073c155f82f098ef3612cdf7efe322cc97c538cc6c702470d4",
+    "h1:xCnDReeGKzRE/yiSMqXhjUDgwapYtDU7OWq4ri7hONs=",
+    "zh:0db6cc587c91238c249a63b6fc3bfd759ff5ef49c5c97fbef96d75c2176fe410",
+    "zh:27f18a700c65b372df72826a8227c9d32d17643ad7f7a6f7d2e9b1a374575cc1",
+    "zh:36d75346525b34baafeb0d60e98753665b81c01de910a5fec7c8d0069675d5a8",
+    "zh:41e58ff661f316f2f4c7377f23595105456996a15e44227ccdd709b7457557ee",
+    "zh:859a61163d54d1a2825816092f4aef2d3d5021dd3da3573af2b056b59bbae60b",
+    "zh:950572bc06870470f28320e86eb7382b051a8ad883e0d412a846497bfec7ddd0",
   ]
 }
 
@@ -68,6 +67,7 @@ provider "registry.terraform.io/hashicorp/time" {
   version     = "0.14.2"
   constraints = "~> 0.13"
   hashes = [
+    "h1:gnP2hptiFIHSHUFBvAFKhE/Yh5u5yVEx+P7XSB58A/E=",
     "h1:pmcYDG9dBx6l+2YQFP59egVwno/yf0l1QS56gl2PzLY=",
     "zh:0aa1028d91041f4dceba193e3707dac57358d0063d97e20700e554758b67baca",
     "zh:32bee9f2b2678e2a0789ad86e716d09ca1d5450180b3cd8033ee7a251bfd352e",
