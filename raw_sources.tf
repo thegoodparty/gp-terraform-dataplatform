@@ -75,8 +75,9 @@ resource "databricks_group_member" "admin_group_in_raw_source_ingestor" {
   member_id = data.databricks_group.admin_group.id
 }
 
-# Owning the schema carries the writes: the role creates, modifies and reads
-# every table in it, so it needs no schema or table grants.
+# Owning the schema lets the role create tables in it and manage grants on every
+# table, but reading or writing a table takes ownership or a grant. A pipeline's
+# tables belong to its run-as identity, which here is the source's loader.
 resource "databricks_schema" "raw_source" {
   for_each     = local.raw_sources
   catalog_name = databricks_catalog.raw.name
