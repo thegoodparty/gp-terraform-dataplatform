@@ -12,8 +12,8 @@
 # Singular grant because databricks_grants rejects privileges on a connection:
 # databricks/terraform-provider-databricks#5398.
 #
-# raw.hubspot belongs to hubspot_ingestor (raw_sources.tf), so a pipeline running
-# as ingestor no longer writes there. This file manages the connection grant alone.
+# raw.hubspot is owned by hubspot_ingestor (raw_sources.tf). This file manages the
+# connection grant alone.
 resource "databricks_grant" "hubspot_lakeflow_connection" {
   foreign_connection = "hubspot_lakeflow"
   principal          = databricks_group.role_ingestor.display_name
