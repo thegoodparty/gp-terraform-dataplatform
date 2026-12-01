@@ -11,8 +11,11 @@
 # (the omni stack output databricksReplicationHost), read with the AWS CLI under
 # AWS_PROFILE (default gp-readonly). Re-running is safe: with the same host it
 # does nothing, and with a different host it refuses unless --update-host is
-# given, which changes only the host (for example to move to the cluster
-# endpoint when the pipeline goes classic). --dry-run prints what it would run.
+# given, which changes only the host value (for example to move to the cluster
+# endpoint when the pipeline goes classic). ALTER CONNECTION ... OPTIONS replaces
+# the whole option list, so --update-host sends every option again (the password
+# as the same secret reference, so it never reaches this machine). --dry-run
+# prints what it would run.
 #
 # TLS is verified (trustServerCertificate=false) against the Amazon RDS CA
 # bundle for us-west-2, supplied as the connection's user-provided server
@@ -74,6 +77,20 @@ run_sql() {
   fi
 }
 
+if [ "$dry_run" = true ]; then
+  ca="<contents of $ca_url>"
+else
+  ca="$(curl -fsS "$ca_url")"
+fi
+
+options="host '$host',
+  port '5432',
+  database 'gpdb',
+  user 'databricks_lakeflow',
+  password secret('gp-api-lakeflow-$env_name', 'postgres-password'),
+  trustServerCertificate 'false',
+  userProvidedServerCertificate '$ca'"
+
 existing_host=""
 if [ "$dry_run" = false ] && existing="$(databricks connections get "$name" -o json 2>/dev/null)"; then
   existing_host="$(jq -r '.options.host // ""' <<<"$existing")"
@@ -85,7 +102,9 @@ if [ "$dry_run" = false ] && existing="$(databricks connections get "$name" -o j
     echo "refusing: $name exists with host $existing_host, not $host. Pass --update-host to change the host." >&2
     exit 1
   fi
-  run_sql "ALTER CONNECTION $name OPTIONS (host '$host')"
+  run_sql "ALTER CONNECTION $name OPTIONS (
+  $options
+)"
   echo "$name host changed from $existing_host to $host"
   exit 0
 fi
@@ -95,21 +114,9 @@ if [ "$update_host" = true ] && [ "$dry_run" = false ]; then
   exit 1
 fi
 
-if [ "$dry_run" = true ]; then
-  ca="<contents of $ca_url>"
-else
-  ca="$(curl -fsS "$ca_url")"
-fi
-
 statement="CREATE CONNECTION $name TYPE postgresql
 OPTIONS (
-  host '$host',
-  port '5432',
-  database 'gpdb',
-  user 'databricks_lakeflow',
-  password secret('gp-api-lakeflow-$env_name', 'postgres-password'),
-  trustServerCertificate 'false',
-  userProvidedServerCertificate '$ca'
+  $options
 )
 COMMENT 'gp-api Postgres ($env_name) for the Lakeflow Connect CDC pipeline (gp_api_cdc.tf)'"
 
