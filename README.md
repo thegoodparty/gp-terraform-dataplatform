@@ -176,7 +176,8 @@ in Postgres:
 
 - the `postgres-password` value in each secret scope
 - the Unity Catalog connections `gp_api_cdc_dev` and `gp_api_cdc_prod`
-  (`scripts/create-gp-api-cdc-connection.sh`)
+  (omni's
+  `packages/gp-api/deploy/databricks/lakeflow/create-gp-api-cdc-connection.sh`)
 - the `databricks_lakeflow` Aurora role's password
 - the `databricks_lakeflow` replication slot (omni's `create-gp-api-cdc-slot.sh`)
 - the `raw.gp_api_dev` and `raw.gp_api` schemas, which whoever sets up the
@@ -190,8 +191,8 @@ in Postgres:
 Order, per env, dev first:
 
 1. **omni runbook**: once logical replication is on, put the password in the
-   secret scope and on the Aurora role, then run
-   `scripts/create-gp-api-cdc-connection.sh <env>` and create the raw schema.
+   secret scope and on the Aurora role, then run omni's
+   `create-gp-api-cdc-connection.sh <env>` and create the raw schema.
 2. In one sitting, run the omni slot script, then merge a PR here adding the env
    to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
 
