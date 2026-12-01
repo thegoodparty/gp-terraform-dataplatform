@@ -87,6 +87,14 @@ override_resource {
 }
 
 override_resource {
+  target          = databricks_group.role_admin
+  override_during = plan
+  values = {
+    id = "5555555555"
+  }
+}
+
+override_resource {
   target          = databricks_group.raw_source_ingestor
   override_during = plan
   values = {
@@ -298,6 +306,12 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   assert {
     condition     = alltrue([for k, _ in local.raw_sources : local.raw_catalog_grants["${k}_ingestor"].privileges == ["USE_CATALOG"]])
     error_message = "A source's role holds USE_CATALOG only on raw."
+  }
+
+  # The admin role, reached by elevation, never the standing admin group.
+  assert {
+    condition     = alltrue([for m in databricks_group_member.admin_in_raw_source_ingestor : m.member_id == "5555555555"])
+    error_message = "Admins reach a source's role by elevating to admin; the admin group holds no standing write on raw."
   }
 
   assert {

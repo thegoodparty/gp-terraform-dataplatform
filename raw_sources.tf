@@ -67,12 +67,13 @@ resource "databricks_group_member" "raw_source_loader" {
   member_id = databricks_service_principal.raw_source_loader[each.key].id
 }
 
-# Platform admins fix and reload a source's data as its role.
-resource "databricks_group_member" "admin_group_in_raw_source_ingestor" {
+# The admin role, not the admin group: fixing or reloading a source's data takes
+# elevation, so no platform admin holds standing write on a source schema.
+resource "databricks_group_member" "admin_in_raw_source_ingestor" {
   for_each  = local.raw_sources
   provider  = databricks.account
   group_id  = databricks_group.raw_source_ingestor[each.key].id
-  member_id = data.databricks_group.admin_group.id
+  member_id = databricks_group.role_admin.id
 }
 
 # Owning the schema lets the role create tables in it and manage grants on every
