@@ -344,11 +344,6 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
   }
 
   assert {
-    condition     = toset(keys(databricks_grant.raw_hubspot_activity_select)) == toset(["calls", "meetings", "notes", "tasks"])
-    error_message = "The companion DAG reads the four activity tables until the pipeline's tables belong to the loader."
-  }
-
-  assert {
     condition     = contains(local.metastore_grants["hubspot_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
     error_message = "The HubSpot pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }

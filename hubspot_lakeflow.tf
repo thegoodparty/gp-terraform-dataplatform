@@ -99,15 +99,3 @@ resource "databricks_permissions" "hubspot_lakeflow_pipeline" {
     permission_level       = "IS_OWNER"
   }
 }
-
-# The companion DAG's worklist reads, until the pipeline has run once as
-# sp_hubspot_loader and its tables belong to the loader. Until then they are
-# owned by the person who made the pipeline.
-resource "databricks_grant" "raw_hubspot_activity_select" {
-  for_each   = toset(["calls", "meetings", "notes", "tasks"])
-  table      = "${databricks_catalog.raw.name}.hubspot.${each.value}"
-  principal  = databricks_group.raw_source_ingestor["hubspot"].display_name
-  privileges = ["SELECT"]
-
-  depends_on = [databricks_group_member.raw_source_loader]
-}
