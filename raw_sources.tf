@@ -21,6 +21,9 @@ locals {
     hubspot = {
       comment = "HubSpot CRM tables and the companion loader's landing tables"
     }
+    ballotready = {
+      comment = "BallotReady's weekly S3 CSV exports, landed append-only by COPY INTO"
+    }
   }
 }
 
