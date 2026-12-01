@@ -44,12 +44,7 @@ locals {
 # The value is put by hand and never passes through Terraform.
 resource "databricks_secret_scope" "gp_api_cdc" {
   for_each = local.gp_api_cdc
-  name     = "gp-api-lakeflow-${each.key}"
-}
-
-moved {
-  from = databricks_secret_scope.gp_api_mirror
-  to   = databricks_secret_scope.gp_api_cdc
+  name     = "gp-api-cdc-${each.key}"
 }
 
 # Everything below needs the connection, and a continuous pipeline starts the

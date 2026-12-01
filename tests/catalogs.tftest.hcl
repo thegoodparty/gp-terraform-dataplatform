@@ -290,7 +290,7 @@ run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   }
 
   assert {
-    condition     = length(databricks_secret_scope.gp_api_cdc) == 2
+    condition     = length(databricks_secret_scope.gp_api_cdc) == 2 && databricks_secret_scope.gp_api_cdc["dev"].name == "gp-api-cdc-dev"
     error_message = "Both secret scopes exist from the start, so the password can be put before the connection is made."
   }
 }

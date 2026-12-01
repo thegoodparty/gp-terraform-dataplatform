@@ -167,7 +167,7 @@ grants (`pii_viewer`, `transformer` and `dbt_cloud` read), so this file adds no
 readers group. The tables hold users' personal data. Timestamps without time
 zone and enums arrive as strings.
 
-Terraform manages the `gp-api-lakeflow-<env>` secret scopes and, per connected
+Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
 env, `USE_CONNECTION` on the connection for `ingestor` and `github-action`,
 `READ` on the scope for `ingestor`, and the pipeline. Failure emails go to the
 data platform's existing alert list (`ASTRO_CONTACT_EMAILS`).
@@ -176,7 +176,7 @@ Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
 
 - the `databricks_lakeflow` Aurora role's password
-- the `postgres-password` value in each `gp-api-lakeflow-<env>` scope, if
+- the `postgres-password` value in each `gp-api-cdc-<env>` scope, if
   the connection reads its password from there
 - the Unity Catalog connections `gp_api_cdc_dev` and `gp_api_cdc_prod`:
   - type `postgresql`
