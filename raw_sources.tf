@@ -1,0 +1,136 @@
+# =============================================================================
+# Raw sources: one role, one service principal and one schema per source
+# =============================================================================
+# Each source in raw has one writer. <source>_ingestor owns raw.<source>, and
+# sp_<source>_loader is its only direct member and the identity the loading job
+# runs as. The role holds USE_CATALOG on raw and nothing more at catalog level,
+# so a source cannot reach another source's schema. Adding a source is an entry
+# here.
+#
+# Neither role is in ingestor, which writes every raw schema; the sources still
+# on ingestor move here one at a time.
+#
+# OAuth secrets are minted by hand in the account console and go straight into
+# the loader's connection: databricks_service_principal_secret records the value
+# in state.
+locals {
+  raw_sources = {
+    amplitude = {
+      comment = "Amplitude events and reference tables"
+    }
+    hubspot = {
+      comment = "HubSpot CRM tables and the companion loader's landing tables"
+    }
+  }
+}
+
+resource "databricks_group" "raw_source_ingestor" {
+  for_each     = local.raw_sources
+  provider     = databricks.account
+  display_name = "${each.key}_ingestor"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "raw_source_ingestor" {
+  for_each     = local.raw_sources
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_group.raw_source_ingestor[each.key].id
+  permissions  = ["USER"]
+}
+
+resource "databricks_service_principal" "raw_source_loader" {
+  for_each     = local.raw_sources
+  provider     = databricks.account
+  display_name = "sp_${each.key}_loader"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "raw_source_loader" {
+  for_each     = local.raw_sources
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_service_principal.raw_source_loader[each.key].id
+  permissions  = ["USER"]
+}
+
+resource "databricks_group_member" "raw_source_loader" {
+  for_each  = local.raw_sources
+  provider  = databricks.account
+  group_id  = databricks_group.raw_source_ingestor[each.key].id
+  member_id = databricks_service_principal.raw_source_loader[each.key].id
+}
+
+# Platform admins fix and reload a source's data as its role.
+resource "databricks_group_member" "admin_group_in_raw_source_ingestor" {
+  for_each  = local.raw_sources
+  provider  = databricks.account
+  group_id  = databricks_group.raw_source_ingestor[each.key].id
+  member_id = data.databricks_group.admin_group.id
+}
+
+# Owning the schema carries the writes: the role creates, modifies and reads
+# every table in it, so it needs no schema or table grants.
+resource "databricks_schema" "raw_source" {
+  for_each     = local.raw_sources
+  catalog_name = databricks_catalog.raw.name
+  name         = each.key
+  owner        = databricks_group.raw_source_ingestor[each.key].display_name
+  comment      = each.value.comment
+
+  properties = {
+    managed_by = "terraform"
+    purpose    = "raw_source"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [
+    databricks_grants.catalog_raw,
+    databricks_mws_permission_assignment.raw_source_ingestor,
+  ]
+}
+
+# Both schemas were imported under their own resources before this file.
+moved {
+  from = databricks_schema.raw_amplitude
+  to   = databricks_schema.raw_source["amplitude"]
+}
+
+moved {
+  from = databricks_schema.raw_hubspot
+  to   = databricks_schema.raw_source["hubspot"]
+}
+
+moved {
+  from = databricks_group.hubspot_ingestor
+  to   = databricks_group.raw_source_ingestor["hubspot"]
+}
+
+moved {
+  from = databricks_mws_permission_assignment.hubspot_ingestor
+  to   = databricks_mws_permission_assignment.raw_source_ingestor["hubspot"]
+}
+
+moved {
+  from = databricks_service_principal.hubspot_loader
+  to   = databricks_service_principal.raw_source_loader["hubspot"]
+}
+
+moved {
+  from = databricks_mws_permission_assignment.hubspot_loader
+  to   = databricks_mws_permission_assignment.raw_source_loader["hubspot"]
+}
+
+moved {
+  from = databricks_group_member.hubspot_loader
+  to   = databricks_group_member.raw_source_loader["hubspot"]
+}
