@@ -72,11 +72,16 @@ prod reads a raw table, Unity Catalog evaluates the policy on the table
 underneath the view, and there is none, so the view would carry no mask. Nothing
 reads raw from prod today.
 
-`ingestor` holds `CREATE_SCHEMA` on raw, so whoever sets up a loader creates
-its schema (`raw.amplitude`, `raw.hubspot`, ...). A schema is owned by the
-person who creates it, so import it here with `owner` set to `ingestor`, as
-`schemas.tf` does for `raw.amplitude`. Ownership then lives in Terraform rather
-than in a hand-run `alter schema`.
+Each raw source has one writer. `raw_sources.tf` gives every source a role,
+`<source>_ingestor`, that owns `raw.<source>`, and a service principal,
+`sp_<source>_loader`, that is the role's only direct member and the identity the
+loading job runs as. The role holds `USE_CATALOG` on raw and nothing more, so it
+reaches no other source's schema, and the `admin` role is nested in it, so fixing
+or reloading a source takes elevation. Adding a source is an entry in `local.raw_sources`; the
+loader's OAuth secret is minted by hand in the account console, never in
+Terraform. `amplitude` and `hubspot` are the first two, and the HubSpot Lakeflow
+pipeline (`hubspot_lakeflow.tf`) runs as `sp_hubspot_loader`. Sources not yet moved
+still load as `ingestor`, which holds `CREATE_SCHEMA` on raw.
 
 The metastore's grants are authoritative (`permissions.tf`). Attaching a new
 workspace gives its `_workspace_admins_*` group metastore grants, and the next

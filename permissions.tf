@@ -457,10 +457,13 @@ resource "databricks_permissions" "sql_warehouse_starter" {
     permission_level = "CAN_USE"
   }
 
-  # The HubSpot companion loader connects over this warehouse like the DAGs do.
-  access_control {
-    group_name       = databricks_group.hubspot_ingestor.display_name
-    permission_level = "CAN_USE"
+  # Each raw source's loader connects over this warehouse like the DAGs do.
+  dynamic "access_control" {
+    for_each = databricks_group.raw_source_ingestor
+    content {
+      group_name       = access_control.value.display_name
+      permission_level = "CAN_USE"
+    }
   }
 
   # Edge to the SPs' and groups' workspace assignments so the workspace-scoped grant doesn't run
@@ -470,9 +473,8 @@ resource "databricks_permissions" "sql_warehouse_starter" {
   depends_on = [
     databricks_mws_permission_assignment.airflow,
     databricks_mws_permission_assignment.product_analytics,
-    databricks_mws_permission_assignment.hubspot_ingestor,
+    databricks_mws_permission_assignment.raw_source_ingestor,
     databricks_group.role_analyst,
-    databricks_group.hubspot_ingestor,
   ]
 }
 
@@ -734,7 +736,7 @@ locals {
   # analyst is deliberately absent: it reads prod, and no policy attaches to raw
   # yet, so a prod view over raw would carry no mask either. Airflow and matcha
   # reach raw by assuming ingestor once roles replace their standing grants.
-  raw_catalog_grants = {
+  raw_catalog_grants_base = {
     "dbt_cloud" = {
       principal  = data.databricks_service_principal.dbt_cloud.application_id
       privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "CREATE_SCHEMA"]
@@ -753,14 +755,16 @@ locals {
       principal  = databricks_group.role_transformer.display_name
       privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "CREATE_SCHEMA", "APPLY_TAG"]
     }
-    # The HubSpot companion loader: USE_CATALOG only. Its schema and table grants
-    # in hubspot_loader.tf carry the write and the activity reads, so it reaches
-    # no other raw schema for anything.
-    "hubspot_ingestor" = {
-      principal  = databricks_group.hubspot_ingestor.display_name
+  }
+
+  # Each raw source's role: USE_CATALOG only. Owning raw.<source> carries its
+  # writes, and catalog-level USE_SCHEMA would reach every raw schema.
+  raw_catalog_grants = merge(local.raw_catalog_grants_base, {
+    for k, _ in local.raw_sources : "${k}_ingestor" => {
+      principal  = databricks_group.raw_source_ingestor[k].display_name
       privileges = ["USE_CATALOG"]
     }
-  }
+  })
 
   # dev holds personal and CI work, so everyone who builds reads and writes here.
   # No policy attaches to dev (policies.tf covers the prod catalog only), so a
@@ -882,6 +886,10 @@ locals {
     # external lineage metadata, and skip it without this privilege.
     "ingestor" = {
       principal  = databricks_group.role_ingestor.display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
+    "hubspot_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["hubspot"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
   }
