@@ -128,6 +128,11 @@ resource "databricks_external_location" "ballotready" {
 # source's group, and a group grant would let elevated admin sessions read the
 # files. Same shape as the HubSpot connection grant, which names the SP's
 # application_id.
+#
+# The depends_on is the HubSpot grant's pattern and is not redundant: referencing
+# the SP only orders this after the SP is created, not after it is assigned to the
+# workspace. On the first apply both are new, so without this the grant can reach a
+# principal that is not in the workspace yet and fail.
 resource "databricks_grants" "ballotready_external_location" {
   external_location = databricks_external_location.ballotready.id
 
@@ -135,4 +140,6 @@ resource "databricks_grants" "ballotready_external_location" {
     principal  = databricks_service_principal.raw_source_loader["ballotready"].application_id
     privileges = ["READ_FILES"]
   }
+
+  depends_on = [databricks_mws_permission_assignment.raw_source_loader]
 }
