@@ -79,7 +79,8 @@ loading job runs as. The role holds `USE_CATALOG` on raw and nothing more, so it
 reaches no other source's schema, and the platform admins are nested in it to fix
 or reload a source. Adding a source is an entry in `local.raw_sources`; the
 loader's OAuth secret is minted by hand in the account console, never in
-Terraform. `amplitude` and `hubspot` are the first two. Sources not yet moved
+Terraform. `amplitude` and `hubspot` are the first two, and the HubSpot Lakeflow
+pipeline (`hubspot_lakeflow.tf`) runs as `sp_hubspot_loader`. Sources not yet moved
 still load as `ingestor`, which holds `CREATE_SCHEMA` on raw.
 
 The metastore's grants are authoritative (`permissions.tf`). Attaching a new

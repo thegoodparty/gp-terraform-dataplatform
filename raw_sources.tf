@@ -134,3 +134,21 @@ moved {
   from = databricks_group_member.hubspot_loader
   to   = databricks_group_member.raw_source_loader["hubspot"]
 }
+
+# CI sets a pipeline's run_as to a loader, which needs the User role on it. The
+# rule set is authoritative, so it keeps the creator's Manager role too.
+resource "databricks_access_control_rule_set" "raw_source_loader" {
+  for_each = local.raw_sources
+  provider = databricks.account
+  name     = "accounts/${var.databricks_account_id}/servicePrincipals/${databricks_service_principal.raw_source_loader[each.key].application_id}/ruleSets/default"
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.manager"
+  }
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.user"
+  }
+}

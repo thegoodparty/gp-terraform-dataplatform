@@ -888,6 +888,10 @@ locals {
       principal  = databricks_group.role_ingestor.display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
+    "hubspot_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["hubspot"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
   }
 }
 

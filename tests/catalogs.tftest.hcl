@@ -105,6 +105,19 @@ override_resource {
   target = databricks_schema.raw_source
 }
 
+override_resource {
+  target          = databricks_service_principal.raw_source_loader
+  override_during = plan
+  values = {
+    id             = "4444444444"
+    application_id = "00000000-0000-0000-0000-00000000aaaa"
+  }
+}
+
+override_resource {
+  target = databricks_pipeline.hubspot_lakeflow
+}
+
 
 
 variables {
@@ -293,21 +306,31 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 }
 
-run "ingestor_may_use_the_hubspot_connection" {
+run "the_hubspot_pipeline_runs_as_its_loader" {
   command = plan
 
   assert {
-    condition     = databricks_grant.hubspot_lakeflow_connection.foreign_connection == "hubspot_lakeflow"
-    error_message = "The HubSpot pipeline runs as ingestor and reads the hubspot_lakeflow connection."
+    condition     = databricks_pipeline.hubspot_lakeflow.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["hubspot"].application_id
+    error_message = "The HubSpot pipeline runs as sp_hubspot_loader, not as a person or the shared ingestor."
   }
 
   assert {
-    condition     = databricks_grant.hubspot_lakeflow_connection.principal == databricks_group.role_ingestor.display_name
-    error_message = "The grant belongs to the ingestor role, not to a person or a dedicated principal."
+    condition     = databricks_pipeline.hubspot_lakeflow.schema == "hubspot" && databricks_pipeline.hubspot_lakeflow.catalog == "raw"
+    error_message = "The HubSpot pipeline writes raw.hubspot."
+  }
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.principal == databricks_service_principal.raw_source_loader["hubspot"].application_id
+    error_message = "The connection is granted to the pipeline's run-as identity."
   }
 
   assert {
     condition     = databricks_grant.hubspot_lakeflow_connection.privileges == toset(["USE_CONNECTION"])
     error_message = "USE_CONNECTION and nothing else: the pipeline uses the connection, it does not administer it."
+  }
+
+  assert {
+    condition     = contains(local.metastore_grants["hubspot_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
+    error_message = "The HubSpot pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }
 }
