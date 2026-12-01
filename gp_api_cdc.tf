@@ -40,9 +40,8 @@ locals {
   }
 }
 
-# Holds postgres-password, which the connection resolves inside Databricks
-# (omni's create-gp-api-cdc-connection.sh). The value is put by hand and never
-# passes through Terraform.
+# Holds postgres-password, if the connection reads its password from there.
+# The value is put by hand and never passes through Terraform.
 resource "databricks_secret_scope" "gp_api_cdc" {
   for_each = local.gp_api_cdc
   name     = "gp-api-lakeflow-${each.key}"

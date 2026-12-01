@@ -154,7 +154,8 @@ workflow changes the token subject and breaks auth until the policy is updated.
 `gp_api_cdc.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
 `public`) in Databricks, a few minutes behind. One integrated CDC pipeline per
 environment reads Aurora's replication slot and writes into `raw`. The Aurora
-side and the runbook live in omni, under `packages/gp-api/deploy/databricks/lakeflow/`.
+side (replication NLB, `databricks_lakeflow` role, publication and slot
+script) lives in omni, under `packages/gp-api/deploy/`.
 
 | Env  | Pipeline          | Destination schema |
 | ---- | ----------------- | ------------------ |
@@ -174,11 +175,19 @@ data platform's existing alert list (`ASTRO_CONTACT_EMAILS`).
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
 
-- the `postgres-password` value in each secret scope
-- the Unity Catalog connections `gp_api_cdc_dev` and `gp_api_cdc_prod`
-  (omni's
-  `packages/gp-api/deploy/databricks/lakeflow/create-gp-api-cdc-connection.sh`)
 - the `databricks_lakeflow` Aurora role's password
+- the `postgres-password` value in each `gp-api-lakeflow-<env>` scope, if
+  the connection reads its password from there
+- the Unity Catalog connections `gp_api_cdc_dev` and `gp_api_cdc_prod`:
+  - type `postgresql`
+  - host: the DNS name of the NLB `gp-api-db-<env>-replication` (omni's stack
+    output `databricksReplicationHost`)
+  - port 5432, database `gpdb`, user `databricks_lakeflow`
+  - `trustServerCertificate` `false`, and the RDS CA bundle for us-west-2
+    (https://truststore.pki.rds.amazonaws.com/us-west-2/us-west-2-bundle.pem)
+    as `userProvidedServerCertificate`. Without the bundle the pipeline fails
+    with "PKIX path building failed".
+  - owned by `github-action`
 - the `databricks_lakeflow` replication slot (omni's `create-gp-api-cdc-slot.sh`)
 - the `raw.gp_api_dev` and `raw.gp_api` schemas, which whoever sets up the
   source creates and hands to `ingestor`:
@@ -190,10 +199,14 @@ in Postgres:
 
 Order, per env, dev first:
 
-1. **omni runbook**: once logical replication is on, put the password in the
-   secret scope and on the Aurora role, then run omni's
-   `create-gp-api-cdc-connection.sh <env>` and create the raw schema.
-2. In one sitting, run the omni slot script, then merge a PR here adding the env
+1. **Password**: once logical replication is on, a DB admin sets the
+   `databricks_lakeflow` role's password and `LOGIN`. Keep the password in
+   1Password.
+2. **Connection**: a Databricks admin creates `gp_api_cdc_<env>` in Catalog
+   Explorer with the settings above, skips the wizard's pipeline and catalog
+   steps, and sets the owner to `github-action`.
+3. **Schema**: create the raw schema and hand it to `ingestor` (above).
+4. In one sitting, run omni's slot script, then merge a PR here adding the env
    to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
 
 **Secret columns.** The publication and the Aurora role carry every column.
