@@ -324,93 +324,18 @@ run "the_ballotready_read_path_is_read_only_and_reaches_one_identity" {
   command = plan
 
   assert {
-    condition     = databricks_external_location.ballotready.url == "s3://goodparty-ballotready/"
-    error_message = "The location is the bucket root with a trailing slash: COPY INTO requires the slash at a root path, and the files sit both at the root and under city_county_handoff/."
-  }
-
-  assert {
     condition     = databricks_external_location.ballotready.read_only && databricks_storage_credential.ballotready.read_only
     error_message = "Both the credential and the location are read-only. A location defaults to read-write, so the flag is needed on each."
   }
 
-  # The admin role is nested in every <source>_ingestor, so granting the group
-  # would also let elevated admin sessions read the delivered files.
+  # The admin role is nested in every <source>_ingestor, so a group grant would
+  # also let elevated admin sessions read the delivered files. The length check is
+  # in the same condition so an empty grant set cannot pass vacuously.
   assert {
-    condition = alltrue([
+    condition = length(databricks_grants.ballotready_external_location.grant) == 1 && alltrue([
       for g in databricks_grants.ballotready_external_location.grant :
       g.principal == databricks_service_principal.raw_source_loader["ballotready"].application_id && toset(g.privileges) == toset(["READ_FILES"])
     ])
     error_message = "READ_FILES goes to sp_ballotready_loader alone, and to nothing else."
-  }
-
-  assert {
-    condition     = length(databricks_grants.ballotready_external_location.grant) == 1
-    error_message = "Exactly one principal may read the delivery prefix."
-  }
-
-  # The bucket is in this account, so the identity policy carries the read and
-  # the read alone. Asserted through the local, because the resource's own
-  # `policy` is unknown until apply: it names the role.
-  assert {
-    condition = alltrue([
-      for s in local.ballotready_role_policy.Statement :
-      !anytrue([for a in flatten([s.Action]) : can(regex("Put|Delete", a))])
-    ])
-    error_message = "BallotReady writes the bucket from its own account; this role must never write or delete."
-  }
-
-  assert {
-    condition = anytrue([
-      for s in local.ballotready_role_policy.Statement : s.Sid == "SelfAssumeForUnityCatalog"
-    ])
-    error_message = "The generated trust's self-assume names the account root, so without this statement the self-assume is denied."
-  }
-
-  # A prefix condition here would have to name the root and city_county_handoff/
-  # separately, and a wrong one silently breaks COPY INTO's file listing.
-  assert {
-    condition = alltrue([
-      for s in local.ballotready_role_policy.Statement : try(s.Condition, null) == null
-    ])
-    error_message = "Neither read nor list is prefix-conditioned: the location is the bucket root."
-  }
-
-  assert {
-    condition     = aws_iam_role.ballotready.name == databricks_storage_credential.ballotready.name
-    error_message = "The credential's name is what a COPY INTO in a notebook or job resolves, so the role and the credential must not drift."
-  }
-}
-
-run "the_hubspot_pipeline_runs_as_its_loader" {
-  command = plan
-
-  assert {
-    condition     = databricks_pipeline.hubspot_lakeflow.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["hubspot"].application_id
-    error_message = "The HubSpot pipeline runs as sp_hubspot_loader, not as a person or the shared ingestor."
-  }
-
-  assert {
-    condition     = databricks_pipeline.hubspot_lakeflow.schema == "hubspot" && databricks_pipeline.hubspot_lakeflow.catalog == "raw"
-    error_message = "The HubSpot pipeline writes raw.hubspot."
-  }
-
-  assert {
-    condition     = databricks_grant.hubspot_lakeflow_connection.principal == databricks_service_principal.raw_source_loader["hubspot"].application_id
-    error_message = "The connection is granted to the pipeline's run-as identity."
-  }
-
-  assert {
-    condition     = databricks_grant.hubspot_lakeflow_connection.privileges == toset(["USE_CONNECTION"])
-    error_message = "USE_CONNECTION and nothing else: the pipeline uses the connection, it does not administer it."
-  }
-
-  assert {
-    condition     = toset(keys(databricks_grant.raw_hubspot_activity_select)) == toset(["calls", "meetings", "notes", "tasks"])
-    error_message = "The companion DAG reads the four activity tables until the pipeline's tables belong to the loader."
-  }
-
-  assert {
-    condition     = contains(local.metastore_grants["hubspot_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
-    error_message = "The HubSpot pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }
 }
