@@ -1,6 +1,6 @@
 -- BallotReady recruitment_v1 into raw.ballotready.recruitment_v1, as sp_ballotready_loader.
 -- USE CATALOG is the first statement because the loader has no usable default catalog.
--- The cutoff never moves and PATTERN _good_party_ excludes the two 2023 _test files.
+-- The cutoff never moves; PATTERN _good_party_ skips BallotReady's _test files.
 USE CATALOG raw;
 
 CREATE TABLE IF NOT EXISTS raw.ballotready.recruitment_v1 (
