@@ -119,8 +119,9 @@ FORMAT_OPTIONS (
 -- column a later line names on purpose.
 COPY_OPTIONS ('mergeSchema' = 'true');
 
--- The one candidacy vintage Airbyte never loaded (2025-08-04), loaded once so the cutover
--- CI can report what it adds. A no-op after its first success: COPY INTO skips loaded files.
+-- The one candidacy vintage missing from Airbyte's tables (2025-08-04), loaded once so the
+-- cutover CI can report what it adds. A no-op after its first success: COPY INTO skips
+-- loaded files.
 COPY INTO raw.ballotready.candidacies_v3
 FROM (
   SELECT
