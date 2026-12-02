@@ -339,3 +339,37 @@ run "the_ballotready_read_path_is_read_only_and_reaches_one_identity" {
     error_message = "READ_FILES goes to sp_ballotready_loader alone, and to nothing else."
   }
 }
+
+run "the_hubspot_pipeline_runs_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.hubspot_lakeflow.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["hubspot"].application_id
+    error_message = "The HubSpot pipeline runs as sp_hubspot_loader, not as a person or the shared ingestor."
+  }
+
+  assert {
+    condition     = databricks_pipeline.hubspot_lakeflow.schema == "hubspot" && databricks_pipeline.hubspot_lakeflow.catalog == "raw"
+    error_message = "The HubSpot pipeline writes raw.hubspot."
+  }
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.principal == databricks_service_principal.raw_source_loader["hubspot"].application_id
+    error_message = "The connection is granted to the pipeline's run-as identity."
+  }
+
+  assert {
+    condition     = databricks_grant.hubspot_lakeflow_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "USE_CONNECTION and nothing else: the pipeline uses the connection, it does not administer it."
+  }
+
+  assert {
+    condition     = toset(keys(databricks_grant.raw_hubspot_activity_select)) == toset(["calls", "meetings", "notes", "tasks"])
+    error_message = "The companion DAG reads the four activity tables until the pipeline's tables belong to the loader."
+  }
+
+  assert {
+    condition     = contains(local.metastore_grants["hubspot_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
+    error_message = "The HubSpot pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+}
