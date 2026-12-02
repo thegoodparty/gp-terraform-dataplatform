@@ -1,6 +1,8 @@
--- BallotReady recruitment_v1 into raw.ballotready.recruitment_v1, run as sp_ballotready_loader.
--- The cutoff never moves; COPY INTO remembers loaded files, so a re-run is a no-op.
--- PATTERN _good_party_ excludes the two 2023 _test files; a rename loads nothing and freshness warns.
+-- BallotReady recruitment_v1 into raw.ballotready.recruitment_v1, as sp_ballotready_loader.
+-- USE CATALOG is the first statement because the loader has no usable default catalog.
+-- The cutoff never moves and PATTERN _good_party_ excludes the two 2023 _test files.
+USE CATALOG raw;
+
 CREATE TABLE IF NOT EXISTS raw.ballotready.recruitment_v1 (
   `id` STRING,
   `tier` STRING,

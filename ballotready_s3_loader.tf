@@ -33,7 +33,12 @@ resource "databricks_permissions" "ballotready_load_file" {
     permission_level       = "CAN_READ"
   }
 
-  depends_on = [databricks_access_control_rule_set.raw_source_loader]
+  # Referencing the SP orders this after its creation, not after its workspace
+  # assignment, which a first apply on a new workspace also creates.
+  depends_on = [
+    databricks_mws_permission_assignment.raw_source_loader,
+    databricks_access_control_rule_set.raw_source_loader,
+  ]
 }
 
 resource "databricks_job" "ballotready_load" {
@@ -74,5 +79,9 @@ resource "databricks_job" "ballotready_load" {
     on_failure = var.gp_api_cdc_notification_emails
   }
 
-  depends_on = [databricks_permissions.ballotready_load_file]
+  # run_as names the SP, so the job needs the same workspace-assignment edge.
+  depends_on = [
+    databricks_permissions.ballotready_load_file,
+    databricks_mws_permission_assignment.raw_source_loader,
+  ]
 }
