@@ -1,22 +1,8 @@
-# =============================================================================
-# BallotReady S3 loader
-# =============================================================================
-# A weekly job that runs one COPY INTO per stream as sp_ballotready_loader, landing
-# raw.ballotready.{candidacies_v3,office_holders_v3,recruitment_v1}. The SQL lives in
-# sql/ and is uploaded as workspace files. The read path it depends on is in
-# ballotready_s3_storage.tf.
+# BallotReady's weekly S3 loader: one task per stream, each running a .sql file that
+# creates its landing table and then COPY INTOs, as sp_ballotready_loader.
 #
-# The file lives outside /Shared: /Shared grants `users` CAN_MANAGE directly, so a file
-# there would let any workspace user edit SQL that runs as the loader, and the loader
-# holds READ_FILES on the bucket and owns raw.ballotready. A new top-level directory
-# inherits only admins from the workspace root.
-#
-# Three tasks rather than one, so a vendor column change in one stream fails that stream
-# alone and the run page says which one broke.
-#
-# Created UNPAUSED: the Deploy that creates it is the owner's go, and a pause left in
-# Terraform would be silently re-paused by the next Deploy after any UI unpause. Loading
-# before the cutover is harmless because nothing reads landing yet.
+# The SQL lives outside /Shared, which grants `users` CAN_MANAGE directly, so any
+# workspace user could otherwise edit SQL that runs as the loader.
 
 locals {
   ballotready_streams = ["candidacies_v3", "office_holders_v3", "recruitment_v1"]
@@ -37,8 +23,6 @@ resource "databricks_workspace_file" "ballotready_load" {
   path   = "${databricks_directory.ballotready.path}/ballotready_${each.key}.sql"
 }
 
-# CAN_READ is all a sql_task needs. The deploy identity is not granted here: the SP rule
-# set from raw_sources.tf already gives github-action manager and user on this SP.
 resource "databricks_permissions" "ballotready_load_file" {
   for_each = databricks_workspace_file.ballotready_load
 
@@ -56,6 +40,7 @@ resource "databricks_job" "ballotready_load" {
   name                = "ballotready-s3-load"
   max_concurrent_runs = 1
 
+  # One task per stream, so a vendor column change fails that stream alone.
   dynamic "task" {
     for_each = databricks_workspace_file.ballotready_load
 
@@ -73,9 +58,9 @@ resource "databricks_job" "ballotready_load" {
     }
   }
 
+  # UNPAUSED: a pause in Terraform is drift against any UI unpause, and the next
+  # Deploy would silently stop the weekly load.
   schedule {
-    # Monday 10:00 UTC, about 58 minutes after the latest observed candidacies arrival
-    # (09:01 to 09:02) and clear of the 00:00Z and 00:02Z jobs.
     quartz_cron_expression = "0 0 10 ? * MON"
     timezone_id            = "UTC"
     pause_status           = "UNPAUSED"
