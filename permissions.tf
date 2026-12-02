@@ -879,6 +879,10 @@ locals {
       principal  = databricks_group.raw_source_ingestor["hubspot"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
+    "amplitude_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["amplitude"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
   }
 }
 
