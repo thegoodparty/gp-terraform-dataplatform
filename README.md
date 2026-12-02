@@ -66,11 +66,14 @@ holds `SELECT` across all of `goodparty_data_catalog` and Unity Catalog has no
 `DENY`, so a raw schema inside prod would be readable by every masked reader.
 Someone who needs raw in the clear reads it as `pii_viewer` or `transformer`.
 
-Raw tables carry tags, but nothing attaches a policy to that catalog yet, so raw
-is held by its grants alone. That matters for the next step: once a dbt view in
-prod reads a raw table, Unity Catalog evaluates the policy on the table
-underneath the view, and there is none, so the view would carry no mask. Nothing
-reads raw from prod today.
+Raw tables carry tags, and `policies_raw_dev.tf` attaches the two column masks
+to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
+in it), `data-engineers` for now, and the loaders, which must merge on clear
+keys. Unity Catalog evaluates the policy on the table underneath a view, so a
+prod view over a raw table is masked for analyst by the raw policy. Raw has no
+row filter yet, because no raw table carries `classified=true`: a filter there
+would empty every raw table and every prod view over one. It goes on once a tag
+job classifies raw tables.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -89,11 +92,10 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. No policy attaches to `dev` yet, so unlike
-prod, nothing masks a relation built there. That is bounded by the grants: the
-`ci_<pr>` schemas are built under the principal that can already read raw, and a
-person's ordinary dev work is masked only where it reads prod through deferral.
-Elevated work goes in a `pii_<user>` schema that only `pii_viewer` can read.
+the latter created by dbt Cloud. dev carries both masks and the row filter for
+`account users`, with the same exceptions as prod, so a tagged table built or
+copied there is masked the same way. Elevated work goes in a `pii_<user>`
+schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
@@ -101,16 +103,13 @@ than as individual blocks, so who reaches raw is a list a reviewer can read.
 on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
-**The masks do not reach raw yet.** A policy is scoped to one catalog, and
-`policies.tf` attaches the analyst masks and the row filter to
-`goodparty_data_catalog` only. The blocker is the governance functions: dbt
-builds them into `<target catalog>.<target schema>` on a non-prod target, so
-there is no `dev.governance` or `raw.governance` schema for a policy to name,
-and the function name has to resolve in the catalog the policy is attached to.
-Until that is settled, raw is protected by its grants alone. Give the governance
-models a fixed `database` and `schema` for every target, add the matching schema
-and grants to `raw`, and attach the masks there. Do not point a prod view at a
-raw table before then.
+**Each catalog has its own governance functions.** A policy can only name a
+function in its own catalog, so `raw.governance` and `dev.governance` hold
+copies of `pseudonym`, `redact` and `no_rows`, built by dbt's prod run with a
+fixed database and schema. Every copy reads the one salt in
+`goodparty_data_catalog.governance`, so a value hashes alike in all three. The
+dbt prod run that creates them has to land before a Deploy creates the raw and
+dev policies, the same order as on prod.
 
 ### Migration order
 
