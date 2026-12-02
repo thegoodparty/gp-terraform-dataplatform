@@ -122,6 +122,17 @@ override_resource {
   }
 }
 
+# A distinct application_id for ballotready, so an assertion naming that SP can
+# actually fail: the resource-wide override above gives every source the same one.
+override_resource {
+  target          = databricks_service_principal.raw_source_loader["ballotready"]
+  override_during = plan
+  values = {
+    id             = "6666666666"
+    application_id = "00000000-0000-0000-0000-00000000b0b0"
+  }
+}
+
 override_resource {
   target = databricks_pipeline.hubspot_lakeflow
 }

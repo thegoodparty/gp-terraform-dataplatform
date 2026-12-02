@@ -126,9 +126,8 @@ FORMAT_OPTIONS (
 -- Safe because the projection above is explicit: it can only widen the table by a
 -- column a later line names on purpose.
 COPY_OPTIONS ('mergeSchema' = 'true');
--- One-time: ballotready's 2025-07 to 2025-11 deliveries, which predate bio_text, graphql_person_id and image_url. Missing columns are projected as typed NULLs, which the
--- schema needs even though these vintages never had them. A no-op after its first
--- success, since COPY INTO skips loaded files.
+-- One-time: the six 2025 deliveries, which predate bio_text, graphql_person_id and
+-- image_url. Those are projected as typed NULLs. A no-op after its first success.
 COPY INTO raw.ballotready.office_holders_v3
 FROM (
   SELECT
@@ -177,6 +176,15 @@ FROM (
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
     CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
+
+    _metadata.file_path AS _source_file_path,
+    CAST(try_to_timestamp(
+           regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
+           'yyyy_MM_dd'
+         ) AS DATE) AS _source_filename_date,
+    _metadata.file_modification_time AS _source_file_modified_at,
+    current_timestamp() AS _loaded_at,
+    CAST(_metadata.file_modification_time AS TIMESTAMP) AS _airbyte_extracted_at
   FROM 's3://goodparty-ballotready/'
 )
 FILEFORMAT = CSV
@@ -191,9 +199,8 @@ FILES = (
 FORMAT_OPTIONS ('header' = 'true', 'multiLine' = 'true', 'escape' = '"', 'mode' = 'FAILFAST')
 COPY_OPTIONS ('mergeSchema' = 'true');
 
--- One-time: the 2026-03-09 delivery, which predates bio_text and image_url. Missing columns are projected as typed NULLs, which the
--- schema needs even though these vintages never had them. A no-op after its first
--- success, since COPY INTO skips loaded files.
+-- One-time: the 2026-03-09 delivery, which predates bio_text and image_url. Those
+-- are projected as typed NULLs. A no-op after its first success.
 COPY INTO raw.ballotready.office_holders_v3
 FROM (
   SELECT
@@ -242,6 +249,15 @@ FROM (
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
     CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
+
+    _metadata.file_path AS _source_file_path,
+    CAST(try_to_timestamp(
+           regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
+           'yyyy_MM_dd'
+         ) AS DATE) AS _source_filename_date,
+    _metadata.file_modification_time AS _source_file_modified_at,
+    current_timestamp() AS _loaded_at,
+    CAST(_metadata.file_modification_time AS TIMESTAMP) AS _airbyte_extracted_at
   FROM 's3://goodparty-ballotready/'
 )
 FILEFORMAT = CSV
@@ -251,9 +267,8 @@ FILES = (
 FORMAT_OPTIONS ('header' = 'true', 'multiLine' = 'true', 'escape' = '"', 'mode' = 'FAILFAST')
 COPY_OPTIONS ('mergeSchema' = 'true');
 
--- One-time: the 2026-05-25 and 2026-11-02 deliveries, which carry all 45 columns. Missing columns are projected as typed NULLs, which the
--- schema needs even though these vintages never had them. A no-op after its first
--- success, since COPY INTO skips loaded files.
+-- One-time: the 2026-05-25 and 2026-11-02 deliveries, which carry all 45 columns.
+-- A no-op after its first success.
 COPY INTO raw.ballotready.office_holders_v3
 FROM (
   SELECT
@@ -302,6 +317,15 @@ FROM (
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
     CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
+
+    _metadata.file_path AS _source_file_path,
+    CAST(try_to_timestamp(
+           regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
+           'yyyy_MM_dd'
+         ) AS DATE) AS _source_filename_date,
+    _metadata.file_modification_time AS _source_file_modified_at,
+    current_timestamp() AS _loaded_at,
+    CAST(_metadata.file_modification_time AS TIMESTAMP) AS _airbyte_extracted_at
   FROM 's3://goodparty-ballotready/'
 )
 FILEFORMAT = CSV
