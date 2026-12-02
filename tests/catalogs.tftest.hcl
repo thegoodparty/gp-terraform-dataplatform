@@ -458,3 +458,29 @@ run "gp_api_cdc_excludes_the_secret_columns" {
     error_message = "Prod lands in raw.gp_api."
   }
 }
+
+run "the_ballotready_loader_runs_one_task_per_stream_as_its_loader" {
+  command = plan
+
+  # /Shared grants `users` CAN_MANAGE directly, so a file there would let any workspace
+  # user edit SQL that executes as the loader, which holds READ_FILES and owns the schema.
+  assert {
+    condition     = alltrue([for f in databricks_workspace_file.ballotready_load : !startswith(f.path, "/Shared/")])
+    error_message = "No BallotReady SQL file may live under /Shared."
+  }
+
+  assert {
+    condition     = databricks_job.ballotready_load.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ballotready"].application_id
+    error_message = "The job must run as sp_ballotready_loader, which is what holds READ_FILES and owns the landing tables."
+  }
+
+  assert {
+    condition = alltrue([
+      for p in databricks_permissions.ballotready_load_file : alltrue([
+        for ac in p.access_control :
+        ac.service_principal_name == databricks_service_principal.raw_source_loader["ballotready"].application_id && ac.permission_level == "CAN_READ"
+      ])
+    ])
+    error_message = "Each SQL file grants CAN_READ to the loader and to nothing else."
+  }
+}
