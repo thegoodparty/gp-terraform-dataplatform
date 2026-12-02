@@ -2,11 +2,12 @@
 # gp-api Postgres CDC (Lakeflow Connect)
 # =============================================================================
 # One integrated CDC pipeline per environment reads gp-api's Aurora replication
-# slot and writes schema public into raw (raw.gp_api_dev, raw.gp_api). The
-# Unity Catalog connection, the Aurora role's password and the replication slot
-# are made by hand (README), because a connection resource would put the
-# Postgres password in state. The raw schemas are created by hand and handed to
-# ingestor, as for every other source.
+# slot and writes schema public into raw (raw.gp_api_dev, raw.gp_api). Each
+# environment is its own raw source (raw_sources.tf), and its pipeline runs as
+# that source's loader, so a leaked dev credential cannot write prod. The Unity
+# Catalog connection, the Aurora role's password and the replication slot are
+# made by hand (README), because a connection resource would put the Postgres
+# password in state.
 
 locals {
   gp_api_cdc = {
@@ -51,22 +52,26 @@ resource "databricks_secret_scope" "gp_api_cdc" {
 # moment it is created, so an env joins gp_api_cdc_connected_envs only once its
 # connection, raw schema and replication slot exist.
 
-resource "databricks_secret_acl" "gp_api_cdc_ingestor" {
+resource "databricks_secret_acl" "gp_api_cdc_loader" {
   for_each   = local.gp_api_cdc_connected
   scope      = databricks_secret_scope.gp_api_cdc[each.key].name
-  principal  = databricks_group.role_ingestor.display_name
+  principal  = databricks_service_principal.raw_source_loader[each.value.schema].application_id
   permission = "READ"
+
+  depends_on = [databricks_mws_permission_assignment.raw_source_loader]
 }
 
 # Databricks requires USE_CONNECTION of whoever creates the pipelines (this
 # repo's CI, as github-action) as well as of the principal they run as.
 # Singular grants because databricks_grants rejects USE_CONNECTION on a
 # connection: databricks/terraform-provider-databricks#5398.
-resource "databricks_grant" "gp_api_cdc_connection_ingestor" {
+resource "databricks_grant" "gp_api_cdc_connection_loader" {
   for_each           = local.gp_api_cdc_connected
   foreign_connection = "gp_api_cdc_${each.key}"
-  principal          = databricks_group.role_ingestor.display_name
+  principal          = databricks_service_principal.raw_source_loader[each.value.schema].application_id
   privileges         = ["USE_CONNECTION"]
+
+  depends_on = [databricks_mws_permission_assignment.raw_source_loader]
 }
 
 resource "databricks_grant" "gp_api_cdc_connection_github_action" {
@@ -80,7 +85,7 @@ resource "databricks_pipeline" "gp_api_cdc" {
   for_each = local.gp_api_cdc_connected
   name     = "gp-api-${each.key}-cdc"
   catalog  = databricks_catalog.raw.name
-  schema   = each.value.schema
+  schema   = databricks_schema.raw_source[each.value.schema].name
   channel  = "CURRENT"
   # A stopped pipeline leaves the slot unread, and Aurora keeps every change
   # log segment until it is read.
@@ -100,7 +105,7 @@ resource "databricks_pipeline" "gp_api_cdc" {
         source_catalog      = "gpdb"
         source_schema       = "public"
         destination_catalog = databricks_catalog.raw.name
-        destination_schema  = each.value.schema
+        destination_schema  = databricks_schema.raw_source[each.value.schema].name
       }
     }
 
@@ -112,7 +117,7 @@ resource "databricks_pipeline" "gp_api_cdc" {
           source_schema       = "public"
           source_table        = objects.key
           destination_catalog = databricks_catalog.raw.name
-          destination_schema  = each.value.schema
+          destination_schema  = databricks_schema.raw_source[each.value.schema].name
           table_configuration {
             exclude_columns = objects.value
           }
@@ -152,7 +157,7 @@ resource "databricks_pipeline" "gp_api_cdc" {
 
   event_log {
     catalog = databricks_catalog.raw.name
-    schema  = each.value.schema
+    schema  = databricks_schema.raw_source[each.value.schema].name
     name    = "gp_api_cdc_event_log"
   }
 
@@ -165,13 +170,16 @@ resource "databricks_pipeline" "gp_api_cdc" {
     ]
   }
 
+  # The run-as identity owns the tables the pipeline publishes.
   run_as {
-    group_name = databricks_group.role_ingestor.display_name
+    service_principal_name = databricks_service_principal.raw_source_loader[each.value.schema].application_id
   }
 
   depends_on = [
-    databricks_grant.gp_api_cdc_connection_ingestor,
+    databricks_grant.gp_api_cdc_connection_loader,
     databricks_grant.gp_api_cdc_connection_github_action,
-    databricks_secret_acl.gp_api_cdc_ingestor,
+    databricks_secret_acl.gp_api_cdc_loader,
+    databricks_access_control_rule_set.raw_source_loader,
+    databricks_grants.metastore,
   ]
 }
