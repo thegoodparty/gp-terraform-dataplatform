@@ -126,6 +126,26 @@ override_resource {
   target = databricks_pipeline.hubspot_lakeflow
 }
 
+# Distinct ids for the two gp-api loaders, so a test can tell which loader an
+# env is wired to. The block above gives every other loader the same id.
+override_resource {
+  target          = databricks_service_principal.raw_source_loader["gp_api_dev"]
+  override_during = plan
+  values = {
+    id             = "4444444445"
+    application_id = "00000000-0000-0000-0000-00000000dddd"
+  }
+}
+
+override_resource {
+  target          = databricks_service_principal.raw_source_loader["gp_api"]
+  override_during = plan
+  values = {
+    id             = "4444444446"
+    application_id = "00000000-0000-0000-0000-00000000eeee"
+  }
+}
+
 
 
 variables {
@@ -315,8 +335,8 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready"])
-    error_message = "amplitude, hubspot and ballotready are the per-source schemas; a change here is a new source or a removed one."
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "gp_api_dev", "gp_api"])
+    error_message = "amplitude, hubspot, ballotready, gp_api_dev and gp_api are the per-source schemas; a change here is a new source or a removed one."
   }
 }
 
@@ -378,7 +398,7 @@ run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   }
 
   assert {
-    condition     = length(databricks_grant.gp_api_cdc_connection_ingestor) == 0 && length(databricks_secret_acl.gp_api_cdc_ingestor) == 0
+    condition     = length(databricks_grant.gp_api_cdc_connection_loader) == 0 && length(databricks_secret_acl.gp_api_cdc_loader) == 0
     error_message = "The connection grants and the secret ACL follow the pipeline."
   }
 
@@ -388,7 +408,7 @@ run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   }
 }
 
-run "gp_api_cdc_dev_runs_as_ingestor_into_raw" {
+run "gp_api_cdc_dev_runs_as_its_own_loader_into_raw" {
   command = plan
 
   variables {
@@ -406,8 +426,8 @@ run "gp_api_cdc_dev_runs_as_ingestor_into_raw" {
   }
 
   assert {
-    condition     = databricks_pipeline.gp_api_cdc["dev"].run_as[0].group_name == "ingestor"
-    error_message = "The pipeline runs as ingestor, whose raw grants decide who reads the tables."
+    condition     = databricks_pipeline.gp_api_cdc["dev"].run_as[0].service_principal_name == "00000000-0000-0000-0000-00000000dddd" && databricks_pipeline.gp_api_cdc["dev"].run_as[0].group_name == null
+    error_message = "The dev pipeline runs as sp_gp_api_dev_loader, not as the shared ingestor."
   }
 
   assert {
@@ -421,13 +441,13 @@ run "gp_api_cdc_dev_runs_as_ingestor_into_raw" {
   }
 
   assert {
-    condition     = databricks_grant.gp_api_cdc_connection_ingestor["dev"].principal == databricks_group.role_ingestor.display_name && databricks_grant.gp_api_cdc_connection_ingestor["dev"].privileges == toset(["USE_CONNECTION"])
-    error_message = "ingestor may use the connection and nothing more."
+    condition     = databricks_grant.gp_api_cdc_connection_loader["dev"].principal == "00000000-0000-0000-0000-00000000dddd" && databricks_grant.gp_api_cdc_connection_loader["dev"].privileges == toset(["USE_CONNECTION"])
+    error_message = "Only the dev loader may use the dev connection, and nothing more."
   }
 
   assert {
-    condition     = databricks_secret_acl.gp_api_cdc_ingestor["dev"].permission == "READ"
-    error_message = "ingestor reads the scope that holds the Postgres password."
+    condition     = databricks_secret_acl.gp_api_cdc_loader["dev"].principal == "00000000-0000-0000-0000-00000000dddd" && databricks_secret_acl.gp_api_cdc_loader["dev"].permission == "READ"
+    error_message = "The dev loader reads the scope that holds the Postgres password."
   }
 }
 
@@ -456,5 +476,26 @@ run "gp_api_cdc_excludes_the_secret_columns" {
   assert {
     condition     = databricks_pipeline.gp_api_cdc["prod"].schema == "gp_api"
     error_message = "Prod lands in raw.gp_api."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["prod"].run_as[0].service_principal_name == "00000000-0000-0000-0000-00000000eeee"
+    error_message = "The prod pipeline runs as sp_gp_api_loader."
+  }
+
+  assert {
+    condition     = databricks_grant.gp_api_cdc_connection_loader["prod"].principal == "00000000-0000-0000-0000-00000000eeee" && databricks_secret_acl.gp_api_cdc_loader["prod"].principal == "00000000-0000-0000-0000-00000000eeee"
+    error_message = "Only the prod loader may use the prod connection and read the prod scope."
+  }
+
+  # A dev credential must not reach prod, and the reverse.
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].run_as[0].service_principal_name != databricks_pipeline.gp_api_cdc["prod"].run_as[0].service_principal_name
+    error_message = "Dev and prod run as different loaders."
+  }
+
+  assert {
+    condition     = contains(local.metastore_grants["gp_api_dev_ingestor"].privileges, "CREATE_EXTERNAL_METADATA") && contains(local.metastore_grants["gp_api_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
+    error_message = "Each gp-api source's role records the pipeline's source lineage."
   }
 }
