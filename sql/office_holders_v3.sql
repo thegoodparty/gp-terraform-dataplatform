@@ -175,8 +175,7 @@ FROM (
     CAST(`office_holder_mailing_city` AS STRING) AS `office_holder_mailing_city`,
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
-    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
-
+    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`,
     _metadata.file_path AS _source_file_path,
     CAST(try_to_timestamp(
            regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
@@ -248,8 +247,7 @@ FROM (
     CAST(`office_holder_mailing_city` AS STRING) AS `office_holder_mailing_city`,
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
-    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
-
+    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`,
     _metadata.file_path AS _source_file_path,
     CAST(try_to_timestamp(
            regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
@@ -316,8 +314,7 @@ FROM (
     CAST(`office_holder_mailing_city` AS STRING) AS `office_holder_mailing_city`,
     CAST(`office_holder_mailing_state` AS STRING) AS `office_holder_mailing_state`,
     CAST(`office_holder_mailing_address_line_1` AS STRING) AS `office_holder_mailing_address_line_1`,
-    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`
-
+    CAST(`office_holder_mailing_address_line_2` AS STRING) AS `office_holder_mailing_address_line_2`,
     _metadata.file_path AS _source_file_path,
     CAST(try_to_timestamp(
            regexp_extract(_metadata.file_name, '([0-9]{4}_[0-9]{2}_[0-9]{2})', 1),
