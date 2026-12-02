@@ -129,13 +129,13 @@ override_resource {
 
 
 variables {
-  databricks_account_id             = "00000000-0000-0000-0000-000000000000"
-  workspace_id                      = "0000000000000000"
-  catalog_storage_bucket            = "s3://example-bucket"
-  astro_organization_id             = "org_test"
-  astro_contact_emails              = ["alerts@example.com"]
-  gp_api_mirror_notification_emails = ["alerts@example.com"]
-  astro_workload_external_ids       = { dev = "anon-dev", prod = "anon-prod" }
+  databricks_account_id          = "00000000-0000-0000-0000-000000000000"
+  workspace_id                   = "0000000000000000"
+  catalog_storage_bucket         = "s3://example-bucket"
+  astro_organization_id          = "org_test"
+  astro_contact_emails           = ["alerts@example.com"]
+  gp_api_cdc_notification_emails = ["alerts@example.com"]
+  astro_workload_external_ids    = { dev = "anon-dev", prod = "anon-prod" }
 }
 
 run "raw_carries_a_terraformed_catalog_with_its_own_storage" {
@@ -346,5 +346,95 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
   assert {
     condition     = contains(local.metastore_grants["hubspot_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
     error_message = "The HubSpot pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+}
+
+run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
+  command = plan
+
+  assert {
+    condition     = length(databricks_pipeline.gp_api_cdc) == 0
+    error_message = "A continuous pipeline starts on creation, so none exists until its slot does."
+  }
+
+  assert {
+    condition     = length(databricks_grant.gp_api_cdc_connection_ingestor) == 0 && length(databricks_secret_acl.gp_api_cdc_ingestor) == 0
+    error_message = "The connection grants and the secret ACL follow the pipeline."
+  }
+
+  assert {
+    condition     = length(databricks_secret_scope.gp_api_cdc) == 2 && databricks_secret_scope.gp_api_cdc["dev"].name == "gp-api-cdc-dev"
+    error_message = "Both secret scopes exist from the start, so the password can be put before the connection is made."
+  }
+}
+
+run "gp_api_cdc_dev_runs_as_ingestor_into_raw" {
+  command = plan
+
+  variables {
+    gp_api_cdc_connected_envs = ["dev"]
+  }
+
+  assert {
+    condition     = length(databricks_pipeline.gp_api_cdc) == 1 && contains(keys(databricks_pipeline.gp_api_cdc), "dev")
+    error_message = "Only the connected env gets a pipeline."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].catalog == "raw" && databricks_pipeline.gp_api_cdc["dev"].schema == "gp_api_dev"
+    error_message = "Dev lands in raw.gp_api_dev."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].run_as[0].group_name == "ingestor"
+    error_message = "The pipeline runs as ingestor, whose raw grants decide who reads the tables."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].serverless && databricks_pipeline.gp_api_cdc["dev"].continuous
+    error_message = "Serverless and continuous by default."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].ingestion_definition[0].connection_name == "gp_api_cdc_dev" && databricks_pipeline.gp_api_cdc["dev"].ingestion_definition[0].connector_type == "CDC"
+    error_message = "The pipeline reads the gp_api_cdc_<env> connection as an integrated CDC pipeline."
+  }
+
+  assert {
+    condition     = databricks_grant.gp_api_cdc_connection_ingestor["dev"].principal == databricks_group.role_ingestor.display_name && databricks_grant.gp_api_cdc_connection_ingestor["dev"].privileges == toset(["USE_CONNECTION"])
+    error_message = "ingestor may use the connection and nothing more."
+  }
+
+  assert {
+    condition     = databricks_secret_acl.gp_api_cdc_ingestor["dev"].permission == "READ"
+    error_message = "ingestor reads the scope that holds the Postgres password."
+  }
+}
+
+run "gp_api_cdc_excludes_the_secret_columns" {
+  command = plan
+
+  variables {
+    gp_api_cdc_connected_envs = ["dev", "prod"]
+  }
+
+  assert {
+    condition = local.gp_api_cdc_excluded_columns == {
+      user                  = ["password", "password_reset_token"]
+      peerly_phone_list     = ["token"]
+      outreach_email_sender = ["pending_forward_token_hash"]
+    }
+    error_message = "The excluded columns are the four secrets listed in the plan; a change here must be deliberate."
+  }
+
+  # One schema object for public, then one table object per secret table.
+  assert {
+    condition     = length(databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects) == 4
+    error_message = "One schema object and three table objects, one per table with a secret column."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["prod"].schema == "gp_api"
+    error_message = "Prod lands in raw.gp_api."
   }
 }

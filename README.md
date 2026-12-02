@@ -154,65 +154,79 @@ The policy trusts `repo:thegoodparty/omni:ref:refs/heads/main` with audience
 `https://github.com/thegoodparty`. Adding a job-level `environment:` to that
 workflow changes the token subject and breaks auth until the policy is updated.
 
-### gp-api Postgres mirror (Lakeflow Connect)
+### gp-api Postgres CDC (Lakeflow Connect)
 
-`gp_api_mirror.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
-`public`) in Databricks, a few minutes behind. The Aurora side and the full
-runbook live in omni, under `packages/gp-api/deploy/databricks/lakeflow/`.
+`gp_api_cdc.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
+`public`) in Databricks, a few minutes behind. One integrated CDC pipeline per
+environment reads Aurora's replication slot and writes into `raw`. The Aurora
+side (replication NLB, `databricks_lakeflow` role, publication and slot
+script) lives in omni, under `packages/gp-api/deploy/`.
 
-| Env  | Mirror schema                              | Readers group               |
-| ---- | ------------------------------------------ | --------------------------- |
-| dev  | `goodparty_data_catalog.gp_api_mirror_dev` | `gp_api_mirror_dev_readers` |
-| prod | `goodparty_data_catalog.gp_api_mirror`     | `gp_api_mirror_readers`     |
+| Env  | Pipeline          | Destination schema |
+| ---- | ----------------- | ------------------ |
+| dev  | `gp-api-dev-cdc`  | `raw.gp_api_dev`   |
+| prod | `gp-api-prod-cdc` | `raw.gp_api`       |
 
-The mirror holds users' personal data. The readers groups start empty and are
-not nested into `data users`; add members in the console, one principal at a
-time.
+The pipeline runs as `ingestor`. Who reads the tables comes from raw's own
+grants (`pii_viewer`, `transformer` and `dbt_cloud` read), so this file adds no
+readers group. The tables hold users' personal data. Timestamps without time
+zone and enums arrive as strings.
 
-Terraform manages the `sp_gp_api_mirror` service principal (with cluster
-creation, for the classic-compute gateway, and a rule set giving `github-action`
-the Service Principal User role so CI can set it as `run_as`), both schemas and
-their grants, the `gp-api-lakeflow-<env>` secret scopes, and, per env, the
-`gp-api-mirror-<env>-gateway` and `gp-api-mirror-<env>-ingestion`
-pipelines and the `gp-api-mirror-<env>-ingestion-loop` job. Failure emails go
-to the data platform's existing alert list (`ASTRO_CONTACT_EMAILS`); give the
-mirror its own list later if that gets noisy.
+Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
+env, `USE_CONNECTION` on the connection for `ingestor` and `github-action`,
+`READ` on the scope for `ingestor`, and the pipeline. Failure emails go to the
+data platform's existing alert list (`ASTRO_CONTACT_EMAILS`).
 
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
 
-- the `postgres-password` value in each secret scope
-- the Unity Catalog connections `gp_api_dev_lakeflow` and
-  `gp_api_prod_lakeflow` (omni's `create-connection.sh`)
 - the `databricks_lakeflow` Aurora role's password
-- the `databricks_lakeflow` replication slot
+- the `postgres-password` value in each `gp-api-cdc-<env>` scope, if
+  the connection reads its password from there
+- the Unity Catalog connections `gp_api_cdc_dev` and `gp_api_cdc_prod`:
+  - type `postgresql`
+  - host: the DNS name of the NLB `gp-api-db-<env>-replication` (omni's stack
+    output `databricksReplicationHost`)
+  - port 5432, database `gpdb`, user `databricks_lakeflow`
+  - `trustServerCertificate` `false`, and the RDS CA bundle for us-west-2
+    (https://truststore.pki.rds.amazonaws.com/us-west-2/us-west-2-bundle.pem)
+    as `userProvidedServerCertificate`. Without the bundle the pipeline fails
+    with "PKIX path building failed".
+  - owned by `github-action`
+- the `databricks_lakeflow` replication slot (omni's `create-gp-api-cdc-slot.sh`)
+- the `raw.gp_api_dev` and `raw.gp_api` schemas, which whoever sets up the
+  source creates and hands to `ingestor`:
+
+  ```sql
+  CREATE SCHEMA IF NOT EXISTS raw.gp_api_dev;
+  ALTER SCHEMA raw.gp_api_dev OWNER TO `ingestor`;
+  ```
 
 Order, per env, dev first:
 
-1. **Apply #1** (this repo, no change needed): the service principal, schemas,
-   readers groups, grants and secret scopes.
-2. **omni runbook**: once logical replication is on, put the password in the
-   secret scope and on the Aurora role, run `create-connection.sh <env>`, then
-   have the DB admin create the replication slot.
-3. **One-line PR** here adding the env to `gp_api_mirror_connected_envs` in
-   `variables.tf`, then **apply #2**: the connection grant, the gateway, the
-   ingestion pipeline and the loop job. Do this soon after the slot exists;
-   Aurora keeps every change for an unread slot.
+1. **Password**: once logical replication is on, a DB admin sets the
+   `databricks_lakeflow` role's password and `LOGIN`. Keep the password in
+   1Password.
+2. **Connection**: a Databricks admin creates `gp_api_cdc_<env>` in Catalog
+   Explorer with the settings above, skips the wizard's pipeline and catalog
+   steps, and sets the owner to `github-action`.
+3. **Schema**: create the raw schema and hand it to `ingestor` (above).
+4. In one sitting, run omni's slot script, then merge a PR here adding the env
+   to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
 
-The gateway starts when it is created, and the apply waits for it to reach
-`RUNNING`. If it fails (no slot, bad password), Terraform deletes it and the
-apply fails, so check the slot and connection before retrying.
+**Secret columns.** The publication and the Aurora role carry every column.
+`local.gp_api_cdc_excluded_columns` lists the columns the pipeline drops before
+they reach `raw`: `user.password`, `user.password_reset_token`,
+`peerly_phone_list.token` and `outreach_email_sender.pending_forward_token_hash`.
+A new secret column in gp-api is a one-line change there, plus a full refresh of
+that table in the same update. Changing the selection on a table that is already
+ingesting fails with `CANNOT_CHANGE_COLUMN_SELECTION_WITHOUT_FULL_REFRESH`
+otherwise. Never list a key column. The values still travel in the WAL stream
+and may sit in the pipeline's staging volume in the destination schema.
 
-The loop job is created unpaused. Its first runs may fail with "Timeout while
-waiting for table token" while the gateway takes its first snapshot; they
-catch up on their own. To pause or unpause it (for example around a manual
-full refresh), find its ID and set `pause_status`. The next apply sets it back
-to `UNPAUSED`.
-
-```bash
-databricks jobs list --name gp-api-mirror-dev-ingestion-loop
-databricks jobs update --json '{"job_id": <id>, "new_settings": {"continuous": {"pause_status": "PAUSED"}}}'
-```
+**Compute.** Serverless by default, set per environment in
+`gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
+policy (`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline.
 
 ### gp-api Postgres federation (Lakehouse Federation)
 
@@ -599,7 +613,7 @@ Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 ├── governed_tags.tf           # governed tags and their ASSIGN rule sets
 ├── groups.tf                  # Databricks groups
 ├── locals.tf                  # Local values + Astro environment configs
-├── gp_api_mirror.tf           # gp-api Postgres mirror (Lakeflow Connect)
+├── gp_api_cdc.tf              # gp-api Postgres CDC (Lakeflow Connect)
 ├── gp_api_federation.tf       # gp-api Postgres federation (foreign catalogs)
 ├── outputs.tf                 # Terraform outputs
 ├── permissions.tf             # Databricks grants
