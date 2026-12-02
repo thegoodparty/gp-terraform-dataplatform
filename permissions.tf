@@ -879,6 +879,14 @@ locals {
       principal  = databricks_group.raw_source_ingestor["hubspot"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
+    "gp_api_dev_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["gp_api_dev"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
+    "gp_api_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["gp_api"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
   }
 }
 
