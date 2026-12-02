@@ -315,8 +315,28 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot"])
-    error_message = "amplitude and hubspot are the per-source schemas; a change here is a new source or a removed one."
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready"])
+    error_message = "amplitude, hubspot and ballotready are the per-source schemas; a change here is a new source or a removed one."
+  }
+}
+
+run "the_ballotready_read_path_is_read_only_and_reaches_one_identity" {
+  command = plan
+
+  assert {
+    condition     = databricks_external_location.ballotready.read_only && databricks_storage_credential.ballotready.read_only
+    error_message = "Both the credential and the location are read-only. A location defaults to read-write, so the flag is needed on each."
+  }
+
+  # The admin role is nested in every <source>_ingestor, so a group grant would
+  # also let elevated admin sessions read the delivered files. The length check is
+  # in the same condition so an empty grant set cannot pass vacuously.
+  assert {
+    condition = length(databricks_grants.ballotready_external_location.grant) == 1 && alltrue([
+      for g in databricks_grants.ballotready_external_location.grant :
+      g.principal == databricks_service_principal.raw_source_loader["ballotready"].application_id && toset(g.privileges) == toset(["READ_FILES"])
+    ])
+    error_message = "READ_FILES goes to sp_ballotready_loader alone, and to nothing else."
   }
 }
 
