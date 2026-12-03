@@ -141,13 +141,12 @@ override_resource {
 
 
 variables {
-  databricks_account_id          = "00000000-0000-0000-0000-000000000000"
-  workspace_id                   = "0000000000000000"
-  catalog_storage_bucket         = "s3://example-bucket"
-  astro_organization_id          = "org_test"
-  astro_contact_emails           = ["alerts@example.com"]
-  gp_api_cdc_notification_emails = ["alerts@example.com"]
-  astro_workload_external_ids    = { dev = "anon-dev", prod = "anon-prod" }
+  databricks_account_id           = "00000000-0000-0000-0000-000000000000"
+  workspace_id                    = "0000000000000000"
+  catalog_storage_bucket          = "s3://example-bucket"
+  astro_organization_id           = "org_test"
+  data_engineering_contact_emails = ["alerts@example.com"]
+  astro_workload_external_ids     = { dev = "anon-dev", prod = "anon-prod" }
 }
 
 run "raw_carries_a_terraformed_catalog_with_its_own_storage" {

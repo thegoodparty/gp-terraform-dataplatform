@@ -157,7 +157,7 @@ resource "databricks_pipeline" "gp_api_cdc" {
   }
 
   notification {
-    email_recipients = var.gp_api_cdc_notification_emails
+    email_recipients = var.data_engineering_contact_emails
     alerts = [
       "on-update-failure",
       "on-update-fatal-failure",

@@ -176,7 +176,7 @@ zone and enums arrive as strings.
 Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
 env, `USE_CONNECTION` on the connection for `ingestor` and `github-action`,
 `READ` on the scope for `ingestor`, and the pipeline. Failure emails go to the
-data platform's existing alert list (`ASTRO_CONTACT_EMAILS`).
+data engineering alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
 
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
@@ -579,7 +579,7 @@ is pinned to this repo: pull requests, `main`, and the `production` environment.
 | `AWS_ROLE_ARN` | IAM role ARN for OIDC authentication |
 | `AWS_REGION` | AWS region (e.g., `us-west-2`) |
 | `ASTRO_ORGANIZATION_ID` | Astronomer organization ID |
-| `ASTRO_CONTACT_EMAILS` | Comma-separated alert emails |
+| `DATA_ENGINEERING_CONTACT_EMAILS` | Data engineering alert emails, as a JSON array |
 | `DATABRICKS_ACCOUNT_ID` | Databricks account ID |
 | `DATABRICKS_WORKSPACE_ID` | Databricks workspace ID |
 | `DATABRICKS_WORKSPACE_HOST` | Databricks workspace URL |
