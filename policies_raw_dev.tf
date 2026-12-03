@@ -1,7 +1,6 @@
 # The same masks on raw and dev, applied to everyone rather than to analyst.
-# A policy can only name a function in its own catalog, so each catalog has a
-# governance schema whose functions dbt's prod build creates; every copy reads
-# the one salt in prod, so a value hashes alike in all three catalogs.
+# The functions live in each catalog's governance schema
+# (governance_raw_dev.tf), built by dbt's prod run.
 #
 # TO is account users here because nothing reaches raw or dev without a grant
 # that is narrower than analyst, and a principal outside the role chain (a
@@ -11,11 +10,6 @@
 # loaders, since a loader masked on the table it merges into would match on
 # hashed keys and insert duplicates.
 locals {
-  enforced_catalogs = {
-    raw = databricks_catalog.raw.name
-    dev = databricks_catalog.dev.name
-  }
-
   enforced_policy_except = {
     raw = concat(local.policy_except_principals, [
       databricks_group.role_ingestor.display_name,
@@ -38,47 +32,6 @@ locals {
   closed_until_classified_enabled = {
     raw = false
     dev = true
-  }
-}
-
-resource "databricks_schema" "enforced_governance" {
-  for_each = local.enforced_catalogs
-
-  catalog_name = each.value
-  name         = "governance"
-  comment      = "Masking and row-filter functions for this catalog's policies. Built by dbt's prod run."
-
-  properties = {
-    managed_by = "terraform"
-    purpose    = "governance"
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Mirrors the prod governance grants. EXECUTE goes to account users, not just
-# analyst, because the policies here apply to account users and a masked reader
-# outside analyst still has to run the mask. The function body is no secret.
-resource "databricks_grants" "enforced_governance" {
-  for_each = local.enforced_catalogs
-
-  schema = databricks_schema.enforced_governance[each.key].id
-
-  grant {
-    principal  = data.databricks_service_principal.dbt_cloud.application_id
-    privileges = ["USE_SCHEMA", "CREATE_FUNCTION"]
-  }
-
-  grant {
-    principal  = data.databricks_group.account_users.display_name
-    privileges = ["USE_SCHEMA", "EXECUTE"]
-  }
-
-  grant {
-    principal  = data.databricks_service_principal.github_action.application_id
-    privileges = ["EXECUTE"]
   }
 }
 
