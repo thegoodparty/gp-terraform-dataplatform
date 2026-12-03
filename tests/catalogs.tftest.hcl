@@ -126,6 +126,18 @@ override_resource {
   target = databricks_pipeline.hubspot_lakeflow
 }
 
+override_resource {
+  target = databricks_pipeline.amplitude
+}
+
+override_resource {
+  target = databricks_job.amplitude
+}
+
+override_resource {
+  target = databricks_job.hubspot_lakeflow
+}
+
 
 
 variables {
@@ -344,6 +356,16 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
   command = plan
 
   assert {
+    condition     = databricks_job.hubspot_lakeflow.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["hubspot"].application_id
+    error_message = "The job that starts the HubSpot pipeline runs as the loader, not as a person."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.hubspot_lakeflow_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the HubSpot job, not a person."
+  }
+
+  assert {
     condition     = databricks_pipeline.hubspot_lakeflow.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["hubspot"].application_id
     error_message = "The HubSpot pipeline runs as sp_hubspot_loader, not as a person or the shared ingestor."
   }
@@ -456,5 +478,39 @@ run "gp_api_cdc_excludes_the_secret_columns" {
   assert {
     condition     = databricks_pipeline.gp_api_cdc["prod"].schema == "gp_api"
     error_message = "Prod lands in raw.gp_api."
+  }
+}
+
+run "the_amplitude_pipeline_runs_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.amplitude.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["amplitude"].application_id
+    error_message = "The Amplitude pipeline runs as sp_amplitude_loader, not as a person or the shared ingestor."
+  }
+
+  assert {
+    condition     = databricks_pipeline.amplitude.catalog == "raw" && databricks_pipeline.amplitude.schema == "amplitude"
+    error_message = "The Amplitude pipeline writes raw.amplitude."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.amplitude_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the Amplitude job, not a person."
+  }
+
+  assert {
+    condition     = databricks_job.amplitude.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["amplitude"].application_id
+    error_message = "The job that starts the pipeline runs as the loader, not as a person."
+  }
+
+  assert {
+    condition     = databricks_grant.amplitude_connection.principal == databricks_service_principal.raw_source_loader["amplitude"].application_id && databricks_grant.amplitude_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "The connection is granted USE_CONNECTION only, to the pipeline's run-as identity."
+  }
+
+  assert {
+    condition     = contains(local.metastore_grants["amplitude_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
+    error_message = "The Amplitude pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }
 }
