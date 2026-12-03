@@ -513,3 +513,14 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
     error_message = "The Amplitude pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }
 }
+
+run "raw_and_dev_have_a_governance_schema_dbt_can_build_into" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k, s in databricks_schema.enforced_governance : s.name == "governance"
+    ]) && length(databricks_schema.enforced_governance) == 2
+    error_message = "raw and dev each need a governance schema for their policies' functions."
+  }
+}
