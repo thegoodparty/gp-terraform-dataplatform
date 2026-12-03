@@ -11,10 +11,12 @@
 # databricks_grants rejects privileges on a connection:
 # databricks/terraform-provider-databricks#5398. github-action deploys the
 # pipeline, which references the connection.
+# A community-connector pipeline fails analysis without MANAGE on the
+# connection; USE_CONNECTION alone is not enough.
 resource "databricks_grant" "amplitude_connection" {
   foreign_connection = "amplitude-goodparty-org"
   principal          = databricks_service_principal.raw_source_loader["amplitude"].application_id
-  privileges         = ["USE_CONNECTION"]
+  privileges         = ["USE_CONNECTION", "MANAGE"]
 
   depends_on = [databricks_mws_permission_assignment.raw_source_loader]
 }
