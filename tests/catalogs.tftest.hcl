@@ -141,13 +141,12 @@ override_resource {
 
 
 variables {
-  databricks_account_id          = "00000000-0000-0000-0000-000000000000"
-  workspace_id                   = "0000000000000000"
-  catalog_storage_bucket         = "s3://example-bucket"
-  astro_organization_id          = "org_test"
-  astro_contact_emails           = ["alerts@example.com"]
-  gp_api_cdc_notification_emails = ["alerts@example.com"]
-  astro_workload_external_ids    = { dev = "anon-dev", prod = "anon-prod" }
+  databricks_account_id           = "00000000-0000-0000-0000-000000000000"
+  workspace_id                    = "0000000000000000"
+  catalog_storage_bucket          = "s3://example-bucket"
+  astro_organization_id           = "org_test"
+  data_engineering_contact_emails = ["alerts@example.com"]
+  astro_workload_external_ids     = { dev = "anon-dev", prod = "anon-prod" }
 }
 
 run "raw_carries_a_terraformed_catalog_with_its_own_storage" {
@@ -505,8 +504,8 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   }
 
   assert {
-    condition     = databricks_grant.amplitude_connection.principal == databricks_service_principal.raw_source_loader["amplitude"].application_id && databricks_grant.amplitude_connection.privileges == toset(["USE_CONNECTION"])
-    error_message = "The connection is granted USE_CONNECTION only, to the pipeline's run-as identity."
+    condition     = databricks_grant.amplitude_connection.principal == databricks_service_principal.raw_source_loader["amplitude"].application_id && databricks_grant.amplitude_connection.privileges == toset(["USE_CONNECTION", "MANAGE"])
+    error_message = "The pipeline's run-as identity needs USE_CONNECTION and MANAGE on the connection, and nothing more."
   }
 
   assert {

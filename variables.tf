@@ -66,8 +66,8 @@ variable "astro_region" {
   default     = "us-west-2"
 }
 
-variable "astro_contact_emails" {
-  description = "Contact emails for Astro deployment alerts"
+variable "data_engineering_contact_emails" {
+  description = "Data engineering alert list: Astro deployment alerts and pipeline failure emails"
   type        = list(string)
 }
 
@@ -106,11 +106,6 @@ variable "gp_api_cdc_serverless" {
     condition     = alltrue([for env in ["dev", "prod"] : contains(keys(var.gp_api_cdc_serverless), env)])
     error_message = "Set \"dev\" and \"prod\"."
   }
-}
-
-variable "gp_api_cdc_notification_emails" {
-  description = "Recipients of the CDC pipeline's failure emails. CI fills it from ASTRO_CONTACT_EMAILS."
-  type        = list(string)
 }
 
 # =============================================================================

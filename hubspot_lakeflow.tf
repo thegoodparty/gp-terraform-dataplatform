@@ -68,7 +68,7 @@ resource "databricks_pipeline" "hubspot_lakeflow" {
   }
 
   notification {
-    email_recipients = var.astro_contact_emails
+    email_recipients = var.data_engineering_contact_emails
     alerts = [
       "on-update-failure",
       "on-update-fatal-failure",
@@ -126,7 +126,7 @@ resource "databricks_job" "hubspot_lakeflow" {
   }
 
   email_notifications {
-    on_failure                = var.astro_contact_emails
+    on_failure                = var.data_engineering_contact_emails
     no_alert_for_skipped_runs = true
   }
 
