@@ -30,7 +30,7 @@ resource "astro_deployment" "environments" {
   cloud_provider          = var.astro_cloud_provider
   region                  = var.astro_region
   workspace_id            = astro_workspace.data_engineering.id
-  contact_emails          = var.astro_contact_emails
+  contact_emails          = var.data_engineering_contact_emails
   executor                = each.value.executor
   is_cicd_enforced        = each.value.is_cicd_enforced
   is_dag_deploy_enabled   = each.value.is_dag_deploy_enabled

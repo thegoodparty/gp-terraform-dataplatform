@@ -86,7 +86,7 @@ resource "databricks_pipeline" "amplitude" {
   }
 
   notification {
-    email_recipients = var.astro_contact_emails
+    email_recipients = var.data_engineering_contact_emails
     alerts           = ["on-update-fatal-failure"]
   }
 
