@@ -147,3 +147,14 @@ resource "databricks_permissions" "amplitude_pipeline" {
     permission_level       = "CAN_RUN"
   }
 }
+
+# Authoritative for the job's ACL, so the job belongs to github-action rather
+# than the person who made it. It runs as the loader regardless of its owner.
+resource "databricks_permissions" "amplitude_job" {
+  job_id = databricks_job.amplitude.id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
+}

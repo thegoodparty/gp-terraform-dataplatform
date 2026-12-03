@@ -90,9 +90,65 @@ resource "databricks_pipeline" "hubspot_lakeflow" {
 
 # Authoritative for the pipeline's ACL. The owner moves from the person who made
 # it in the UI to github-action, which deploys it; workspace admins manage every
-# pipeline already.
+# pipeline already. The job runs as the loader, so the loader can start it.
 resource "databricks_permissions" "hubspot_lakeflow_pipeline" {
   pipeline_id = databricks_pipeline.hubspot_lakeflow.id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
+
+  access_control {
+    service_principal_name = databricks_service_principal.raw_source_loader["hubspot"].application_id
+    permission_level       = "CAN_RUN"
+  }
+}
+
+# Made in the UI, where it ran as the person who set it up.
+import {
+  to = databricks_job.hubspot_lakeflow
+  id = "954461811333859"
+}
+
+resource "databricks_job" "hubspot_lakeflow" {
+  name                = "hubspot_lakeflow job"
+  max_concurrent_runs = 1
+
+  queue {
+    enabled = true
+  }
+
+  schedule {
+    quartz_cron_expression = "0 0 11,23 * * ?"
+    timezone_id            = "UTC"
+    pause_status           = "UNPAUSED"
+  }
+
+  email_notifications {
+    on_failure                = var.astro_contact_emails
+    no_alert_for_skipped_runs = true
+  }
+
+  task {
+    task_key = "hubspot_lakeflow"
+    pipeline_task {
+      pipeline_id  = databricks_pipeline.hubspot_lakeflow.id
+      full_refresh = false
+    }
+  }
+
+  run_as {
+    service_principal_name = databricks_service_principal.raw_source_loader["hubspot"].application_id
+  }
+
+  depends_on = [databricks_access_control_rule_set.raw_source_loader]
+}
+
+# Authoritative for the job's ACL, so the job belongs to github-action rather
+# than the person who made it. It runs as the loader regardless of its owner.
+resource "databricks_permissions" "hubspot_lakeflow_job" {
+  job_id = databricks_job.hubspot_lakeflow.id
 
   access_control {
     service_principal_name = data.databricks_service_principal.github_action.application_id
