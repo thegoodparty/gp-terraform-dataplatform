@@ -513,3 +513,65 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
     error_message = "The Amplitude pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
   }
 }
+
+run "raw_and_dev_have_a_governance_schema_dbt_can_build_into" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k, s in databricks_schema.enforced_governance : s.name == "governance"
+    ]) && length(databricks_schema.enforced_governance) == 2
+    error_message = "raw and dev each need a governance schema for their policies' functions."
+  }
+}
+
+run "raw_and_dev_mask_everyone_but_the_clear_readers" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns : length(p.to_principals) == 1 && contains(p.to_principals, "account users")
+    ])
+    error_message = "The raw and dev masks apply to account users, so a principal outside the role chain is masked too."
+  }
+
+  assert {
+    condition     = length(databricks_policy_info.enforced_mask_columns) == 4
+    error_message = "raw and dev each carry both column masks."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns :
+      startswith(p.column_mask.function_name, "${p.on_securable_fullname}.governance.")
+    ])
+    error_message = "A policy's mask function must live in the catalog the policy is on."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns :
+      !contains(p.except_principals, "analyst") && !contains(p.except_principals, "account users")
+    ])
+    error_message = "analyst is the masked reader; it must never be excepted."
+  }
+
+  assert {
+    condition     = contains(databricks_policy_info.enforced_mask_columns["raw.mask_identifier"].except_principals, "ingestor")
+    error_message = "Loaders merge on clear keys, so ingestor is exempt on raw."
+  }
+
+  assert {
+    condition     = !contains(databricks_policy_info.enforced_mask_columns["dev.mask_identifier"].except_principals, "ingestor")
+    error_message = "The loader exemption is raw-only."
+  }
+}
+
+run "raw_has_no_row_filter_until_raw_tables_are_classified" {
+  command = plan
+
+  assert {
+    condition     = keys(databricks_policy_info.enforced_closed_until_classified) == ["dev"]
+    error_message = "No raw table carries classified=true yet, so a raw row filter would empty every raw table and every view over one."
+  }
+}
