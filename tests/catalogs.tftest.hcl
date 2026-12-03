@@ -515,7 +515,6 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
 }
 
 run "raw_and_dev_have_a_governance_schema_dbt_can_build_into" {
-run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   command = plan
 
   assert {
@@ -523,6 +522,14 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
       for k, s in databricks_schema.enforced_governance : s.name == "governance"
     ]) && length(databricks_schema.enforced_governance) == 2
     error_message = "raw and dev each need a governance schema for their policies' functions."
+  }
+}
+
+run "raw_and_dev_mask_everyone_but_the_clear_readers" {
+  command = plan
+
+  assert {
+    condition = alltrue([
       for k, p in databricks_policy_info.enforced_mask_columns : length(p.to_principals) == 1 && contains(p.to_principals, "account users")
     ])
     error_message = "The raw and dev masks apply to account users, so a principal outside the role chain is masked too."
