@@ -155,6 +155,40 @@ The policy trusts `repo:thegoodparty/omni:ref:refs/heads/main` with audience
 `https://github.com/thegoodparty`. Adding a job-level `environment:` to that
 workflow changes the token subject and breaks auth until the policy is updated.
 
+### In-VPC jobs for Airflow
+
+`vpc_ecs_jobs.tf` is the AWS side of gp-data-platform's `VpcEcsTaskOperator`.
+Astro's workers sit outside our VPC, so a DAG step that has to reach a private
+resource (today, the election database sync) runs as a Fargate task in the
+gp-master-api VPC's private subnets. Airflow launches it and reads its logs.
+
+Terraform manages, per Astro environment:
+
+- `airflow-ecs-launcher-<env>`, which the deployment's workload identity
+  assumes through the shared trust and ExternalId. It can run and stop tasks
+  of its own family on its own cluster, register revisions of the family (the
+  DAG pins the image per run that way), pass only the execution role, and read
+  the job logs.
+- `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
+  can pull the image, write logs, and read that environment's two secrets.
+  There is no task role, because the container calls no AWS API.
+- the task definition family `data-platform-jobs-<env>`, the log group
+  `/ecs/data-platform-jobs-<env>`, and the secrets
+  `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
+- one ECR repository, `data-platform-jobs`, with immutable tags.
+
+The `vpc_ecs_jobs` output has what each Astro deployment's `vpc_ecs_config`
+Variable needs.
+
+Stays outside Terraform:
+
+- the secret values. Each holds an Airflow connection as JSON, put in by hand
+  (`aws secretsmanager put-secret-value`), with the same host, login and
+  password as the matching Astro connection.
+- the cluster, the task security group and its ingress to the election
+  database: omni, `packages/gp-api/deploy/components/data-platform-jobs.ts`.
+- the role CI pushes the image with: ops, `github-actions-data-platform-ecr-push`.
+
 ### gp-api Postgres CDC (Lakeflow Connect)
 
 `gp_api_cdc.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
@@ -622,6 +656,7 @@ Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 ├── provider.tf                # Provider configuration
 ├── schemas.tf                 # Databricks schemas
 ├── variables.tf               # Input variables
+├── vpc_ecs_jobs.tf            # In-VPC jobs for Airflow (ECR, roles, task definition)
 ├── versions.tf                # Terraform and provider versions
 ├── .env.example               # Environment variables template
 └── terraform.tfvars.example   # Terraform variables template
