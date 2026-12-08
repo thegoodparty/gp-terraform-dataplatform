@@ -227,3 +227,39 @@ resource "databricks_service_principal_federation_policy" "github_action_ci" {
     subject   = each.value
   }
 }
+
+# Entitlements are workspace-scoped and not covered by OAuth scopes: without
+# databricks_sql_access the SQL warehouse refuses the session with a 403. These
+# principals inherited it from a Databricks-created users-clone group until that
+# group was removed, so the grant now lives on a group Terraform owns.
+resource "databricks_group" "airflow_sql_access" {
+  provider     = databricks.account
+  display_name = "airflow_sql_access"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_group_member" "airflow_sql_access" {
+  for_each  = local.airflow_service_principals
+  provider  = databricks.account
+  group_id  = databricks_group.airflow_sql_access.id
+  member_id = databricks_service_principal.airflow[each.key].id
+}
+
+resource "databricks_mws_permission_assignment" "airflow_sql_access" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_group.airflow_sql_access.id
+  permissions  = ["USER"]
+}
+
+# Entitlements of an account-level group can only be set once it is assigned to
+# the workspace, and only through the workspace provider.
+resource "databricks_entitlements" "airflow_sql_access" {
+  group_id              = databricks_group.airflow_sql_access.id
+  databricks_sql_access = true
+
+  depends_on = [databricks_mws_permission_assignment.airflow_sql_access]
+}
