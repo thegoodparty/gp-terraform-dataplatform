@@ -28,7 +28,7 @@ resource "databricks_grant" "amplitude_connection_github_action" {
 }
 
 locals {
-  amplitude_wheelhouse = "https://raw.githubusercontent.com/hhkarimi/lakeflow-community-connectors/ce746dd0191966a6471698d0a9ee068b4f3c428c/wheelhouse"
+  amplitude_wheelhouse = "https://raw.githubusercontent.com/databrickslabs/lakeflow-community-connectors/f9536d9670159fec911f5130559cf95c5039f09f/wheelhouse"
 
   amplitude_tables = [
     "annotations",
@@ -57,9 +57,7 @@ resource "databricks_pipeline" "amplitude" {
   }
 
   # Installed from a pinned commit of the connector repo, so a version change is
-  # a PR here. The connector is patched to stream the Export API instead of
-  # loading it into memory, until databrickslabs/lakeflow-community-connectors#325
-  # is released. The framework wheel is listed first: it is not on PyPI, and the
+  # a PR here. The framework wheel is listed first: it is not on PyPI, and the
   # wheels install in order. Plain URLs: the `name @ url` form fails to install.
   environment {
     dependencies = [
