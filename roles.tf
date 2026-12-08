@@ -132,8 +132,7 @@ resource "databricks_mws_permission_assignment" "role_groups" {
   permissions  = ["USER"]
 }
 
-# The people group needs the same workspace visibility, or its members reach no
-# workspace at all.
+# The people group gets the same workspace visibility as the role groups.
 resource "databricks_mws_permission_assignment" "staff" {
   provider     = databricks.account
   workspace_id = var.workspace_id
