@@ -542,3 +542,22 @@ run "the_ddhq_pipeline_runs_as_its_loader" {
     error_message = "The pipeline's run-as identity needs USE_CONNECTION on the connection, and nothing more."
   }
 }
+
+run "the_ddhq_sheet_is_fully_refreshed_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gsheet.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The DDHQ Sheet pipeline runs as sp_ddhq_loader."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gsheet.task[0].pipeline_task[0].full_refresh == true
+    error_message = "The Sheet is edited in place and structured ingestion reads a file once, so every run is a full refresh."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gdrive.task[0].pipeline_task[0].full_refresh == false
+    error_message = "The CSV pipeline is incremental: each dated file is read once."
+  }
+}

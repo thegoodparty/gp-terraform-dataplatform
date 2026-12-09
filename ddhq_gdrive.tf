@@ -157,3 +157,135 @@ resource "databricks_permissions" "ddhq_gdrive_job" {
     permission_level       = "IS_OWNER"
   }
 }
+
+# The DDHQ Elections Sheet: race-level lists, one tab per table. Structured
+# ingestion reads a file once and never picks up later edits, and DDHQ edits
+# this Sheet in place, so its own pipeline is fully refreshed on every run. The
+# CSV pipeline above is kept apart so its files are not re-read each time.
+locals {
+  ddhq_gsheet_url = "https://docs.google.com/spreadsheets/d/1bQN5kGOa9X-w-vrsvi4kndlZDqszcGClnbB_T1q4A1k"
+
+  ddhq_gsheet_tables = {
+    elections_reported_races = "Master List"
+    elections_upcoming_races = "Upcoming Race List"
+  }
+}
+
+resource "databricks_pipeline" "ddhq_gsheet" {
+  name       = "ddhq_gsheet"
+  catalog    = databricks_catalog.raw.name
+  schema     = databricks_schema.raw_source["ddhq"].name
+  channel    = "CURRENT"
+  serverless = true
+
+  ingestion_definition {
+    connection_name = "ddhq_gcp_gdrive_ingestion"
+    source_type     = "GOOGLE_DRIVE"
+
+    dynamic "objects" {
+      for_each = local.ddhq_gsheet_tables
+      content {
+        table {
+          destination_catalog = databricks_catalog.raw.name
+          destination_schema  = databricks_schema.raw_source["ddhq"].name
+          destination_table   = objects.key
+
+          connector_options {
+            gdrive_options {
+              entity_type = "FILE"
+              url         = local.ddhq_gsheet_url
+
+              file_ingestion_options {
+                format                = "EXCEL"
+                infer_column_types    = false
+                schema_evolution_mode = "ADD_NEW_COLUMNS"
+                rescued_data_column   = "_rescued_data"
+                format_options = {
+                  headerRows  = "1"
+                  dataAddress = objects.value
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  notification {
+    email_recipients = var.data_engineering_contact_emails
+    alerts = [
+      "on-update-failure",
+      "on-update-fatal-failure",
+      "on-flow-failure",
+    ]
+  }
+
+  run_as {
+    service_principal_name = databricks_service_principal.raw_source_loader["ddhq"].application_id
+  }
+
+  depends_on = [
+    databricks_grant.ddhq_gdrive_connection,
+    databricks_grant.ddhq_gdrive_connection_github_action,
+    databricks_access_control_rule_set.raw_source_loader,
+    databricks_grants.metastore,
+  ]
+}
+
+resource "databricks_permissions" "ddhq_gsheet_pipeline" {
+  pipeline_id = databricks_pipeline.ddhq_gsheet.id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
+
+  access_control {
+    service_principal_name = databricks_service_principal.raw_source_loader["ddhq"].application_id
+    permission_level       = "CAN_RUN"
+  }
+}
+
+resource "databricks_job" "ddhq_gsheet" {
+  name                = "ddhq_gsheet job"
+  max_concurrent_runs = 1
+
+  queue {
+    enabled = true
+  }
+
+  schedule {
+    quartz_cron_expression = "0 0 11,23 * * ?"
+    timezone_id            = "UTC"
+    pause_status           = "UNPAUSED"
+  }
+
+  email_notifications {
+    on_failure                = var.data_engineering_contact_emails
+    no_alert_for_skipped_runs = true
+  }
+
+  task {
+    task_key = "ddhq_gsheet"
+    pipeline_task {
+      pipeline_id  = databricks_pipeline.ddhq_gsheet.id
+      full_refresh = true
+    }
+  }
+
+  run_as {
+    service_principal_name = databricks_service_principal.raw_source_loader["ddhq"].application_id
+  }
+
+  depends_on = [databricks_access_control_rule_set.raw_source_loader]
+}
+
+resource "databricks_permissions" "ddhq_gsheet_job" {
+  job_id = databricks_job.ddhq_gsheet.id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
+}
