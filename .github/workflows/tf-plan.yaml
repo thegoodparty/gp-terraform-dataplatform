@@ -236,6 +236,10 @@ jobs:
 
           cat plan_summary.md >> $GITHUB_STEP_SUMMARY
 
+      # build/ holds files terraform plan wrote that apply reads, such as the
+      # launcher function's zip (vpc_ecs_jobs.tf). Apply runs on a fresh
+      # runner, so the plan's own copy has to travel with it: a rebuilt zip
+      # would not match the hash the plan recorded.
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -244,4 +248,6 @@ jobs:
             tfplan
             terraform.tfvars
             plan_summary.md
+            build/
+          if-no-files-found: error
           retention-days: 7
