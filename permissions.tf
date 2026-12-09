@@ -261,10 +261,8 @@ resource "databricks_grants" "mart_schemas" {
   ]
 }
 
-# USE_SCHEMA only. People no longer register models here: the promote job owns
-# the 12 models the scorers load (model_promotion.tf), and an owner can version and
-# alias a model whatever the schema grants. This group is how models reached prod
-# before that, and it is retired with sandbox later.
+# USE_SCHEMA only. Models no longer arrive through this group: the promote job owns
+# the 12 the scorers load, and an owner can version a model whatever the schema grants.
 resource "databricks_grant" "model_predictions_ml_users" {
   schema = databricks_schema.model_predictions.id
 
@@ -274,13 +272,10 @@ resource "databricks_grant" "model_predictions_ml_users" {
   ]
 }
 
-# Ownership of the 12 models carries their versions and aliases, so a review of
-# the manifest is the control. What ownership does not carry is creating a model
-# this stack does not own yet, which a new manifest entry does, and reading the
-# dev versions a copy comes from. transformer already holds USE_CATALOG,
-# USE_SCHEMA and SELECT across the whole of prod from catalog_main, nested in
-# analyst, so only these two are missing. Singular grants, so no other holder's
-# grant on either schema is revoked.
+# Ownership carries versions and aliases, not creating a model the stack does not
+# own yet, which a new manifest entry needs. transformer already holds USE_CATALOG,
+# USE_SCHEMA and SELECT across prod, so only this is missing. Singular, so no other
+# holder's grant on the schema is revoked.
 resource "databricks_grant" "model_predictions_transformer_create_model" {
   schema     = databricks_schema.model_predictions.id
   principal  = databricks_group.role_transformer.display_name
@@ -313,10 +308,8 @@ resource "databricks_grant" "sandbox_ml_users" {
   privileges = ["ALL_PRIVILEGES"]
 }
 
-# Copying a version out of a source model needs EXECUTE on it, which is the
-# privilege a model (a function) takes instead of SELECT. Research registers in
-# sandbox, so grant it at the schema: a new research model then needs no change
-# here. No dev catalog grant yet, because nothing registers there.
+# Copying a version out of a source model needs EXECUTE on it, the privilege a model
+# takes instead of SELECT. Schema level, so a new research model needs no change here.
 resource "databricks_grant" "sandbox_transformer" {
   schema     = "${databricks_catalog.main.name}.sandbox"
   principal  = databricks_group.role_transformer.display_name

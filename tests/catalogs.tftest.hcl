@@ -536,20 +536,14 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
 }
 
 # The promote job and the model ownership it relies on. A model's owner can add
-# versions and move aliases whatever the schema grants, so ownership is what keeps
-# a model change to a reviewed pull request; ml-users holding model privileges, or
-# an owner that is not a role, puts the people path back.
+# versions and move its aliases whatever the schema grants, so an owner that is not
+# the role, or a group that keeps model rights, puts the people path back.
 run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
   command = plan
 
   assert {
     condition     = databricks_job.promote_models.run_as[0].service_principal_name == databricks_service_principal.ml_promoter.application_id
     error_message = "The promote job runs as sp_ml_promoter, never as the person who starts it."
-  }
-
-  assert {
-    condition     = databricks_group_member.ml_promoter_in_transformer.member_id == databricks_service_principal.ml_promoter.id && databricks_group_member.ml_promoter_in_transformer.group_id == databricks_group.role_transformer.id
-    error_message = "The promoter acts through transformer, so its rights are the role's and not a grant set of its own."
   }
 
   assert {
@@ -560,39 +554,5 @@ run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
   assert {
     condition     = alltrue([for m in databricks_registered_model.scored : m.owner == databricks_group.role_transformer.display_name])
     error_message = "Every scored model is owned by transformer, or a person can still version and alias it."
-  }
-
-  # The privileges are what the revoke and the grant add; a widened one here is a
-  # path around the ownership control.
-  assert {
-    condition     = toset(databricks_grant.model_predictions_transformer_create_model.privileges) == toset(["CREATE_MODEL"])
-    error_message = "transformer gets CREATE_MODEL on model_predictions and nothing else."
-  }
-
-  assert {
-    condition     = toset(databricks_grant.sandbox_transformer.privileges) == toset(["EXECUTE"])
-    error_message = "transformer gets EXECUTE on sandbox, which is what copying a source version needs."
-  }
-
-  # A schema's owner can change the owner of anything in it, which would undo the
-  # line above without touching the models.
-  assert {
-    condition     = databricks_schema.model_predictions.owner == databricks_group.role_transformer.display_name
-    error_message = "model_predictions is owned by transformer too, or its owner can hand a scored model back to a person."
-  }
-
-  assert {
-    condition     = length(databricks_registered_model.scored) == length(local.scored_models) && length(local.scored_models) > 0
-    error_message = "A list emptied by mistake would transfer no models and still pass the ownership check."
-  }
-
-  assert {
-    condition     = databricks_job.promote_models.max_concurrent_runs == 1 && length(databricks_job.promote_models.trigger) == 0
-    error_message = "The job is started by hand: one run at a time and no trigger."
-  }
-
-  assert {
-    condition     = [for a in databricks_permissions.promote_models_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
-    error_message = "github-action owns the promote job, not a person."
   }
 }

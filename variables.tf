@@ -66,13 +66,9 @@ variable "astro_region" {
   default     = "us-west-2"
 }
 
-# Sensitive so CI never prints the list. This workflow and its artifacts are
-# world-readable on a public repository, and the filter in tf-plan.yaml is a second
-# line rather than the only one.
 variable "data_engineering_contact_emails" {
   description = "Data engineering alert list: Astro deployment alerts and pipeline failure emails"
   type        = list(string)
-  sensitive   = true
 }
 
 # Note: Astro environment configs (dev/prod) are defined in locals.tf

@@ -133,9 +133,9 @@ jobs:
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_AUTH_TYPE: github-oidc
           DATABRICKS_TOKEN_AUDIENCE: https://github.com/thegoodparty
-        # Every run of this workflow is world-readable, and the plan diff carries
-        # the creator of each imported resource. The contact list is masked where it
-        # is read; this filter catches whatever else the plan or a diagnostic quotes.
+        # Every run of this workflow is world-readable, and the plan diff carries the
+        # creator of each imported resource. Stderr joins the pipe so a diagnostic is
+        # filtered too.
         run: |
           set -o pipefail
           terraform plan -lock-timeout=5m -out=tfplan 2>&1 \

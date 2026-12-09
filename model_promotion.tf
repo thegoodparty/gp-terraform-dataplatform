@@ -4,18 +4,10 @@
 # The scorers in gp-data-platform load 12 registered models from
 # model_predictions. This file owns those models and the job that promotes new
 # versions of them, so an update reaches prod through a reviewed change to
-# ml/models.yaml in that repo rather than through a person registering a model.
+# ml/models.yaml there rather than through a person registering a model.
 #
-# Ownership is the control. A registered model's owner can add versions and move
-# its aliases whatever the schema grants, so moving the 12 to transformer, and the
-# schema with them, is what closes the researcher path; the ml-users revoke in
-# permissions.tf is the other half.
-#
-# It does not close it for data-engineers, who hold MANAGE on the whole catalog
-# (permissions.tf) and can therefore re-own a model or grant one away. They are
-# trusted for this the same way they are for everything else in prod, and an apply
-# puts a re-owned model back. Narrowing that MANAGE is a change to who can build in
-# prod, not to this control.
+# Ownership is the control: a model's owner can add versions and move its aliases
+# whatever the schema grants.
 
 locals {
   # Spelled out rather than read from the other repo: Terraform cannot read it, and
@@ -60,13 +52,9 @@ resource "databricks_registered_model" "scored" {
   }
 }
 
-# Started by hand, with no trigger: a model changes a few times a year, and a run
-# before the manifest change is reviewed is what this avoids. --manifest is passed
-# because a serverless Python file task does not define __file__, and the script
-# defaults its manifest path to models.yaml beside itself.
-# The run_as principal is referenced by application id, which carries no ordering
-# past its creation in the account, so the job also waits for the workspace
-# assignment: every one of these is new on the first apply.
+# Started by hand, with no trigger: a model changes a few times a year, and only
+# code merged to main runs. The run_as principal carries no ordering past its
+# creation in the account, so the job also waits for the workspace assignment.
 resource "databricks_job" "promote_models" {
   name                = "Promote ML models"
   max_concurrent_runs = 1
@@ -104,7 +92,6 @@ resource "databricks_job" "promote_models" {
     spark_python_task {
       python_file = "ml/promote_models.py"
       source      = "GIT"
-      parameters  = ["--manifest", "ml/models.yaml"]
     }
   }
 
@@ -121,9 +108,8 @@ resource "databricks_job" "promote_models" {
   ]
 }
 
-# Authoritative for the job's ACL, so it belongs to the principal that deploys it
-# rather than to a person. Data engineers may start it; the job still runs as the
-# promoter, so who starts it changes none of its rights.
+# Belongs to the principal that deploys it, not to a person. Data engineers may
+# start it; the job still runs as the promoter.
 resource "databricks_permissions" "promote_models_job" {
   job_id = databricks_job.promote_models.id
 
