@@ -398,3 +398,31 @@ run "image_cleanup_cannot_expire_a_recent_pin" {
     error_message = "Tagged images must live at least a year."
   }
 }
+
+run "a_launcher_registers_only_into_its_own_family" {
+  command = plan
+
+  # The DAG copies its family's newest revision, so a dev launcher able to
+  # register into the prod family could break, or steer, every prod run.
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
+        flatten([s.Resource]) == ["arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-${env}:*"]
+        if contains(flatten([s.Action]), "ecs:RegisterTaskDefinition")
+      ])
+    ])
+    error_message = "ecs:RegisterTaskDefinition must be scoped to this environment's own family."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] :
+      length([
+        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s
+        if contains(flatten([s.Action]), "ecs:RegisterTaskDefinition")
+      ]) == 1
+    ])
+    error_message = "ecs:RegisterTaskDefinition must appear in exactly one launcher statement."
+  }
+}

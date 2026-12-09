@@ -243,11 +243,21 @@ resource "aws_iam_role_policy" "airflow_ecs_launcher" {
         }
       },
       {
-        # Neither action supports resource-level permissions.
+        # Takes no resource ARN. Read-only, so it widens nothing.
+        Sid      = "ReadJobTaskDefinition"
+        Effect   = "Allow"
+        Action   = "ecs:DescribeTaskDefinition"
+        Resource = "*"
+      },
+      {
+        # The DAG pins its image by registering a revision of its own family.
+        # Scoped to that family, because the next run copies the newest
+        # revision, so a launcher able to register into the other
+        # environment's family could break or steer that environment's runs.
         Sid      = "PinJobImage"
         Effect   = "Allow"
-        Action   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
-        Resource = "*"
+        Action   = "ecs:RegisterTaskDefinition"
+        Resource = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.data_platform_jobs}-${each.key}:*"
       },
       {
         Sid      = "PassExecutionRole"
