@@ -244,13 +244,22 @@ jobs:
 
           cat plan_summary.md >> $GITHUB_STEP_SUMMARY
 
+      # The comment job on pull requests reads only the summary, which is filtered.
+      - name: Upload Plan Summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-summary
+          path: plan_summary.md
+          retention-days: 7
+
+      # A saved plan embeds every input variable, so it carries the alert contact
+      # list in plaintext and filtering cannot reach inside it. Only the deploy path
+      # applies a plan, so only that path publishes one; pull request runs publish
+      # the summary alone.
       - name: Upload Plan Artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: tfplan
-          # terraform.tfvars is not uploaded: it holds the alert contact list, and
-          # the apply workflow builds its own plan rather than reading this one.
-          path: |
-            tfplan
-            plan_summary.md
+          path: tfplan
           retention-days: 7

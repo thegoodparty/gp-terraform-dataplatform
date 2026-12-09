@@ -29,7 +29,7 @@ jobs:
       - name: Download Plan Summary
         uses: actions/download-artifact@v4
         with:
-          name: tfplan
+          name: plan-summary
           path: artifacts
 
       - name: Add Deploy Instructions to Summary
