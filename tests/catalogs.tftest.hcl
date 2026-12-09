@@ -334,7 +334,7 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready"])
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq"])
     error_message = "amplitude, hubspot and ballotready are the per-source schemas; a change here is a new source or a removed one."
   }
 }
@@ -522,6 +522,7 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   }
 }
 
+
 # The promote job runs as one principal, and the group that used to register models
 # keeps no rights to do it. A model's owner is what controls its versions, so leaving
 # CREATE_MODEL here would put the people path back whatever the owners are.
@@ -536,5 +537,54 @@ run "model_promotion_runs_as_one_principal_and_takes_away_the_people_path" {
   assert {
     condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
     error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; ownership is what controls a model."
+  }
+}
+
+run "the_ddhq_pipeline_runs_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gdrive.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The DDHQ pipeline runs as sp_ddhq_loader, not as a person or the shared ingestor."
+  }
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gdrive.catalog == "raw" && databricks_pipeline.ddhq_gdrive.schema == "ddhq"
+    error_message = "The DDHQ pipeline writes raw.ddhq."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gdrive.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The job that starts the pipeline runs as the loader, not as a person."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.ddhq_gdrive_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the DDHQ job, not a person."
+  }
+
+  assert {
+    condition     = databricks_grant.ddhq_gdrive_connection.principal == databricks_service_principal.raw_source_loader["ddhq"].application_id && databricks_grant.ddhq_gdrive_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "The pipeline's run-as identity needs USE_CONNECTION on the connection, and nothing more."
+  }
+}
+
+run "the_ddhq_sheet_is_fully_refreshed_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gsheet.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The DDHQ Sheet pipeline runs as sp_ddhq_loader."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gsheet.task[0].pipeline_task[0].full_refresh == true
+    error_message = "The Sheet is edited in place and structured ingestion reads a file once, so every run is a full refresh."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gdrive.task[0].pipeline_task[0].full_refresh == false
+    error_message = "The CSV pipeline is incremental: each dated file is read once."
+
   }
 }

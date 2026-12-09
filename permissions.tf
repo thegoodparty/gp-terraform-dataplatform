@@ -857,6 +857,10 @@ locals {
       principal  = databricks_group.raw_source_ingestor["amplitude"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
+    "ddhq_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["ddhq"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
   }
 }
 
