@@ -173,6 +173,7 @@ output "vpc_ecs_jobs" {
       task_definition_family = aws_ecs_task_definition.data_platform_jobs[env].family
       log_group              = aws_cloudwatch_log_group.data_platform_jobs[env].name
       image_repository       = aws_ecr_repository.data_platform_jobs.repository_url
+      execution_role_arn     = aws_iam_role.data_platform_jobs_execution[env].arn
       cluster                = "${local.data_platform_jobs}-${env}"
     }
   }
