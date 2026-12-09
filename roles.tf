@@ -50,11 +50,28 @@ resource "databricks_group" "role_admin" {
   }
 }
 
+# The people group. Members are added in the console, because this repository is
+# public. It holds no grants, so nested in analyst it gives members analyst only.
+resource "databricks_group" "staff" {
+  provider     = databricks.account
+  display_name = "staff"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 # A member inherits the group's privileges, so the higher role is the member.
 resource "databricks_group_member" "pii_viewer_in_analyst" {
   provider  = databricks.account
   group_id  = databricks_group.role_analyst.id
   member_id = databricks_group.role_pii_viewer.id
+}
+
+resource "databricks_group_member" "staff_in_analyst" {
+  provider  = databricks.account
+  group_id  = databricks_group.role_analyst.id
+  member_id = databricks_group.staff.id
 }
 
 resource "databricks_group_member" "transformer_in_pii_viewer" {
@@ -112,5 +129,13 @@ resource "databricks_mws_permission_assignment" "role_groups" {
   provider     = databricks.account
   workspace_id = var.workspace_id
   principal_id = each.value
+  permissions  = ["USER"]
+}
+
+# The people group gets the same workspace visibility as the role groups.
+resource "databricks_mws_permission_assignment" "staff" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_group.staff.id
   permissions  = ["USER"]
 }
