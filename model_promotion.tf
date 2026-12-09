@@ -57,6 +57,9 @@ resource "databricks_registered_model" "scored" {
 # before the manifest change is reviewed is what this avoids. --manifest is passed
 # because a serverless Python file task does not define __file__, and the script
 # defaults its manifest path to models.yaml beside itself.
+# The run_as principal is referenced by application id, which carries no ordering
+# past its creation in the account, so the job also waits for the workspace
+# assignment: every one of these is new on the first apply.
 resource "databricks_job" "promote_models" {
   name                = "Promote ML models"
   max_concurrent_runs = 1
@@ -101,6 +104,7 @@ resource "databricks_job" "promote_models" {
   }
 
   depends_on = [
+    databricks_mws_permission_assignment.ml_promoter,
     databricks_access_control_rule_set.ml_promoter,
     databricks_registered_model.scored,
     databricks_grant.model_predictions_transformer_create_model,
