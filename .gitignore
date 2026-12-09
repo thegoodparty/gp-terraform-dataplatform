@@ -38,3 +38,6 @@ terraform.rc
 
 # Environment files with secrets
 .env
+
+# Python bytecode from the launcher tests
+__pycache__/
