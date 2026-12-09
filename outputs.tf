@@ -159,3 +159,15 @@ output "sheriff_databricks_application_id" {
   description = "Application id of the sheriff-databricks SP, for its manager grants and the sheriff secret."
   value       = databricks_service_principal.sheriff.application_id
 }
+
+output "vpc_ecs_jobs" {
+  description = "Per Astro environment, what its vpc_ecs_config Variable and aws_vpc_ecs connection need"
+  value = {
+    for env in keys(local.astro_workload_identities) : env => {
+      launcher_role_arn = aws_iam_role.airflow_ecs_launcher[env].arn
+      launcher_function = aws_lambda_function.vpc_ecs_launcher[env].function_name
+      cluster           = "${local.data_platform_jobs}-${env}"
+      log_group         = aws_cloudwatch_log_group.data_platform_jobs[env].name
+    }
+  }
+}

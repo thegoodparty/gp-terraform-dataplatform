@@ -252,12 +252,15 @@ jobs:
           path: plan_summary.md
           retention-days: 7
 
-      # A saved plan embeds every variable, so only the deploy path, which applies
-      # it, uploads one; pull request runs publish the filtered summary alone.
+      # A saved plan embeds every variable, so only deploy runs upload one. build/
+      # travels with it because apply checks a zip the plan hashed, not a rebuilt one.
       - name: Upload Plan Artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: tfplan
-          path: tfplan
+          path: |
+            tfplan
+            build/
+          if-no-files-found: error
           retention-days: 7

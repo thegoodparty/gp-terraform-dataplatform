@@ -155,6 +155,58 @@ The policy trusts `repo:thegoodparty/omni:ref:refs/heads/main` with audience
 `https://github.com/thegoodparty`. Adding a job-level `environment:` to that
 workflow changes the token subject and breaks auth until the policy is updated.
 
+### In-VPC jobs for Airflow
+
+`vpc_ecs_jobs.tf` is the AWS side of gp-data-platform's `VpcEcsTaskOperator`.
+Astro's workers sit outside our VPC, so a DAG step that has to reach a private
+resource (today, the election database sync) runs as a Fargate task in the
+gp-master-api VPC's private subnets. Airflow launches it and reads its logs.
+
+Astro never starts a task itself. IAM has no condition key for a task's
+subnets or security groups, so an identity allowed `ecs:RunTask` could attach
+the other environment's security group and reach its database. Each
+environment has a launcher function instead, which holds its own cluster,
+network placement and base revision.
+
+Terraform manages, per Astro environment:
+
+- `data-platform-jobs-launcher-<env>`, the launcher function. Airflow passes
+  it an image tag (the digest of gp-data-platform's `include/`), a command, non-credential environment variables and a
+  `startedBy` key, and nothing else. It copies Terraform's own task definition
+  revision with that image (reusing an earlier copy for the same image), and
+  starts the task on its own cluster in the private subnets with its own
+  environment's security group. The code is `lambdas/vpc_ecs_launcher/`, with
+  tests (`python -m unittest discover -s lambdas/vpc_ecs_launcher`, needs
+  boto3).
+- `airflow-ecs-launcher-<env>`, which the deployment's workload identity
+  assumes through the shared trust and ExternalId. It can invoke only its own
+  launcher function, then describe, list and stop that cluster's tasks and
+  read the job logs. It cannot run tasks, register task definitions or pass
+  roles.
+- `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
+  can pull the image, write logs, and read that environment's two secrets.
+  There is no task role, because the container calls no AWS API.
+- the task definition family `data-platform-jobs-<env>`, the log group
+  `/ecs/data-platform-jobs-<env>`, and the secrets
+  `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
+- one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any digest may still be what an environment's deployed DAG asks for.
+
+A bad pinned revision is never carried forward: the launcher always starts
+from Terraform's revision, so a fix applied here reaches the next run.
+
+The `vpc_ecs_jobs` output has what each Astro deployment's `vpc_ecs_config`
+Variable needs.
+
+Stays outside Terraform:
+
+- the secret values. Each holds an Airflow connection as JSON, put in by hand
+  (`aws secretsmanager put-secret-value`), with the same host, login and
+  password as the matching Astro connection.
+- the cluster, the task security group and its ingress to the election
+  database: omni, `packages/gp-api/deploy/components/data-platform-jobs.ts`.
+  The launcher looks up the security group by name, so omni applies first.
+- the role CI pushes the image with: ops, `github-actions-data-platform-ecr-push`.
+
 ### gp-api Postgres CDC (Lakeflow Connect)
 
 `gp_api_cdc.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
@@ -622,6 +674,7 @@ Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 ├── provider.tf                # Provider configuration
 ├── schemas.tf                 # Databricks schemas
 ├── variables.tf               # Input variables
+├── vpc_ecs_jobs.tf            # In-VPC jobs for Airflow (ECR, roles, task definition)
 ├── versions.tf                # Terraform and provider versions
 ├── .env.example               # Environment variables template
 └── terraform.tfvars.example   # Terraform variables template
