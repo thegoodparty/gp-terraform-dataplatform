@@ -6,8 +6,14 @@
 # gp-master-api VPC instead, launched by gp-data-platform's VpcEcsTaskOperator.
 # This file holds the AWS side Airflow needs. The cluster, the task security
 # group and the database ingress are omni's (gp-api deploy,
-# data-platform-jobs.ts); ARNs here are built from the shared names, so neither
-# repository waits on the other's apply.
+# data-platform-jobs.ts). The cluster ARN is built from the shared name, but
+# the security group is looked up, so omni must apply first or plan fails here.
+#
+# Astro never calls ecs:RunTask. IAM has no condition key for a task's subnets
+# or security groups, so an identity that can run tasks can attach any
+# environment's security group and reach that environment's database. Each
+# environment instead gets a launcher function that holds its own cluster,
+# network placement and base revision, and Astro may invoke only its own.
 #
 # The two secrets per environment hold Airflow connections as JSON and are
 # filled by hand, so no credential passes through state.
