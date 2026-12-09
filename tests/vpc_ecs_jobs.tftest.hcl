@@ -399,30 +399,21 @@ run "image_cleanup_cannot_expire_a_recent_pin" {
   }
 }
 
-run "a_launcher_registers_only_into_its_own_family" {
+run "a_launcher_cannot_change_what_a_revision_runs_as" {
   command = plan
 
-  # The DAG copies its family's newest revision, so a dev launcher able to
-  # register into the prod family could break, or steer, every prod run.
-  assert {
-    condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
-        flatten([s.Resource]) == ["arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-${env}:*"]
-        if contains(flatten([s.Action]), "ecs:RegisterTaskDefinition")
-      ])
-    ])
-    error_message = "ecs:RegisterTaskDefinition must be scoped to this environment's own family."
-  }
-
+  # RegisterTaskDefinition cannot be confined to a family, so what keeps a
+  # launcher's revision from running with another environment's identity is
+  # PassRole: a revision naming any other execution role fails to register.
   assert {
     condition = alltrue([
       for env in ["dev", "prod"] :
       length([
         for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s
-        if contains(flatten([s.Action]), "ecs:RegisterTaskDefinition")
+        if contains(flatten([s.Action]), "iam:PassRole")
+        && flatten([s.Resource]) == ["arn:aws:iam::123456789012:role/data-platform-jobs-execution-${env}"]
       ]) == 1
     ])
-    error_message = "ecs:RegisterTaskDefinition must appear in exactly one launcher statement."
+    error_message = "PassRole must name only this environment's execution role, or a launcher could register a revision that runs as the other environment."
   }
 }

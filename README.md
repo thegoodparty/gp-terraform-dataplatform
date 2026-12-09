@@ -166,8 +166,9 @@ Terraform manages, per Astro environment:
 
 - `airflow-ecs-launcher-<env>`, which the deployment's workload identity
   assumes through the shared trust and ExternalId. It can run and stop tasks
-  of its own family on its own cluster, register revisions of its own family only (the
-  DAG pins the image per run that way), pass only the execution role, and read
+  of its own family on its own cluster, register task definition revisions (the DAG
+  pins the image per run that way; the operator refuses to copy a revision
+  that is not its own environment's), pass only the execution role, and read
   the job logs.
 - `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
   can pull the image, write logs, and read that environment's two secrets.
