@@ -7,8 +7,15 @@
 # ml/models.yaml in that repo rather than through a person registering a model.
 #
 # Ownership is the control. A registered model's owner can add versions and move
-# its aliases whatever the schema grants, so moving the 12 to transformer is what
-# closes the people path; the ml-users revoke in permissions.tf is the other half.
+# its aliases whatever the schema grants, so moving the 12 to transformer, and the
+# schema with them, is what closes the researcher path; the ml-users revoke in
+# permissions.tf is the other half.
+#
+# It does not close it for data-engineers, who hold MANAGE on the whole catalog
+# (permissions.tf) and can therefore re-own a model or grant one away. They are
+# trusted for this the same way they are for everything else in prod, and an apply
+# puts a re-owned model back. Narrowing that MANAGE is a change to who can build in
+# prod, not to this control.
 
 locals {
   # Spelled out rather than read from the other repo: Terraform cannot read it, and
