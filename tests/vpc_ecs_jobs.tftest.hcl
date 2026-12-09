@@ -487,3 +487,23 @@ run "each_launcher_function_is_confined_to_its_environment" {
     error_message = "No launcher-function action may be a wildcard."
   }
 }
+
+run "launcher_zip_is_handed_from_plan_to_apply" {
+  command = plan
+
+  # The apply job runs on a fresh runner with only the plan artifact. The zip
+  # must sit where tf-plan.yaml uploads it, and upload-artifact skips hidden
+  # paths, so it cannot be under .terraform/ or any other dot directory.
+  assert {
+    condition     = data.archive_file.vpc_ecs_launcher.output_path == "${path.module}/build/vpc_ecs_launcher.zip"
+    error_message = "The launcher zip must be written to build/vpc_ecs_launcher.zip, the path the plan artifact carries."
+  }
+
+  assert {
+    condition = !anytrue([
+      for part in split("/", trimprefix(data.archive_file.vpc_ecs_launcher.output_path, "${path.module}/")) :
+      startswith(part, ".")
+    ])
+    error_message = "The launcher zip must not be under a hidden directory; upload-artifact would skip it."
+  }
+}

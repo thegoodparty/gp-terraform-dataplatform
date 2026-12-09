@@ -210,10 +210,13 @@ resource "aws_ecs_task_definition" "data_platform_jobs" {
 # from Terraform, not from the caller.
 # -----------------------------------------------------------------------------
 
+# Written at plan time and read at apply time, on a different runner: the plan
+# artifact (tf-plan.yaml) carries it and tf-apply.yaml restores it here. Not
+# under a dot directory, which upload-artifact skips.
 data "archive_file" "vpc_ecs_launcher" {
   type        = "zip"
   source_file = "${path.module}/lambdas/vpc_ecs_launcher/handler.py"
-  output_path = "${path.module}/.terraform/vpc_ecs_launcher.zip"
+  output_path = "${path.module}/build/vpc_ecs_launcher.zip"
 }
 
 resource "aws_iam_role" "vpc_ecs_launcher_function" {
