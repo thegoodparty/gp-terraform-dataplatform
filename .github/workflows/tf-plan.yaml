@@ -129,15 +129,19 @@ jobs:
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_AUTH_TYPE: github-oidc
           DATABRICKS_TOKEN_AUDIENCE: https://github.com/thegoodparty
-        run: terraform plan -lock-timeout=5m -out=tfplan
+        # Every run and artifact of this workflow is world-readable, and the plan
+        # diff carries the creator of each imported resource and the alert contact
+        # list. Filter the log, and mask the ids the log would otherwise repeat.
+        run: |
+          set -o pipefail
+          terraform plan -lock-timeout=5m -out=tfplan \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g'
 
       - name: Analyze Plan
         id: analyze
         run: |
           terraform show -json tfplan > tfplan.json
-          # The summary is posted as a comment on a public repo. Registered models
-          # imported here carry the person who created them and job alerts carry
-          # the contact list, so emails are replaced before the diff is published.
+          # The summary is the PR comment, so it gets the same filter as the log.
           terraform show -no-color tfplan \
             | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g' > tfplan.txt
 
@@ -244,8 +248,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tfplan
+          # terraform.tfvars is not uploaded: it holds the alert contact list, and
+          # the apply workflow builds its own plan rather than reading this one.
           path: |
             tfplan
-            terraform.tfvars
             plan_summary.md
           retention-days: 7
