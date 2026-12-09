@@ -32,6 +32,9 @@ locals {
     gp_api = {
       comment = "gp-api Postgres (prod), schema public, by Lakeflow Connect CDC. Users' personal data. Timestamps without time zone and enums are strings."
     }
+    ddhq = {
+      comment = "DDHQ election results CSVs from the shared Google Drive folder"
+    }
   }
 }
 

@@ -38,3 +38,9 @@ terraform.rc
 
 # Environment files with secrets
 .env
+
+# Python bytecode from the launcher tests
+__pycache__/
+
+# Files terraform plan writes for apply (the launcher zip); carried by the plan artifact
+build/

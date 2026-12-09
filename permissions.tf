@@ -11,12 +11,6 @@ resource "databricks_grants" "catalog_main" {
     }
   }
 
-  # dbt-developers get catalog access and can create schemas
-  grant {
-    principal  = databricks_group.dbt_developers_account.display_name
-    privileges = ["USE_CATALOG", "CREATE_SCHEMA"]
-  }
-
   # dbt_cloud service principal gets full access across entire catalog
   grant {
     principal  = data.databricks_service_principal.dbt_cloud.application_id
@@ -81,12 +75,6 @@ resource "databricks_grants" "catalog_main" {
     privileges = ["USE_CATALOG"]
   }
 
-  # zapier service principal gets catalog access for zapier_exports schema
-  grant {
-    principal  = data.databricks_service_principal.zapier.application_id
-    privileges = ["USE_CATALOG"]
-  }
-
   # github-action service principal for CI/CD. MANAGE is what lets CI create ABAC
   # policies on the catalog: policy DDL needs MANAGE on the securable, next to
   # EXECUTE on the function each policy names (governance.tf). The catalog's owner
@@ -131,7 +119,6 @@ resource "databricks_grants" "catalog_main" {
 
   depends_on = [
     databricks_group.mart_readers_account,
-    databricks_group.dbt_developers_account,
     databricks_group.role_analyst,
     databricks_group.role_ingestor,
     databricks_group.role_transformer,
@@ -220,7 +207,7 @@ resource "databricks_grant" "system_access_audit_data_engineers" {
   privileges = ["SELECT"]
 }
 
-# Mart schema permissions - each reader group and dbt-developers get read access
+# Mart schema permissions - each reader group gets read access
 resource "databricks_grants" "mart_schemas" {
   for_each = local.marts_map
 
@@ -232,20 +219,6 @@ resource "databricks_grants" "mart_schemas" {
       "USE_SCHEMA",
       "SELECT"
     ]
-  }
-
-  # Skipped for the finance mart: its audience is business and finance ops, and
-  # dbt_developers holds no catalog-level SELECT, so withholding the schema grant
-  # is what actually keeps the group out.
-  dynamic "grant" {
-    for_each = each.key == local.finance_mart ? [] : [1]
-    content {
-      principal = databricks_group.dbt_developers_account.display_name
-      privileges = [
-        "USE_SCHEMA",
-        "SELECT"
-      ]
-    }
   }
 
   # dbt_cloud service principal gets write access to create and manage tables/views
@@ -284,8 +257,7 @@ resource "databricks_grants" "mart_schemas" {
   }
 
   depends_on = [
-    databricks_group.mart_readers_account,
-    databricks_group.dbt_developers_account
+    databricks_group.mart_readers_account
   ]
 }
 
@@ -328,15 +300,6 @@ resource "databricks_grant" "sandbox_ml_users" {
 # Zapier exports schema permissions
 resource "databricks_grants" "exports_zapier_schema" {
   schema = databricks_schema.exports_zapier.id
-
-  # zapier service principal gets read-only access
-  grant {
-    principal = data.databricks_service_principal.zapier.application_id
-    privileges = [
-      "USE_SCHEMA",
-      "SELECT"
-    ]
-  }
 
   # dbt-users get create/modify access
   grant {
@@ -515,11 +478,6 @@ resource "databricks_permissions" "token_usage" {
   # Service principals that need token access
   access_control {
     service_principal_name = data.databricks_service_principal.ai_infra.application_id
-    permission_level       = "CAN_USE"
-  }
-
-  access_control {
-    service_principal_name = data.databricks_service_principal.looker_studio.application_id
     permission_level       = "CAN_USE"
   }
 
@@ -786,10 +744,6 @@ locals {
       principal  = data.databricks_service_principal.github_action.application_id
       privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
     }
-    "dbt_developers" = {
-      principal  = databricks_group.dbt_developers_account.display_name
-      privileges = ["USE_CATALOG", "CREATE_SCHEMA"]
-    }
   }
 }
 
@@ -823,7 +777,6 @@ resource "databricks_grants" "catalog_dev" {
   }
 
   depends_on = [
-    databricks_group.dbt_developers_account,
     databricks_group.role_analyst,
     databricks_group.role_pii_viewer,
     databricks_group.role_transformer,
@@ -889,6 +842,10 @@ locals {
     }
     "gp_api_ingestor" = {
       principal  = databricks_group.raw_source_ingestor["gp_api"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
+    "ddhq_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["ddhq"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
   }
