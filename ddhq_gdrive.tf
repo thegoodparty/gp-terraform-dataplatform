@@ -26,8 +26,9 @@ resource "databricks_grant" "ddhq_gdrive_connection_github_action" {
 locals {
   ddhq_gdrive_folder_url = "https://drive.google.com/drive/folders/1vz1o0JYF-ZikQlj650Cxiz8x9Ka4qIiX"
 
-  # Same file sets as the Airbyte streams these replace. The daily pattern is
-  # the dated delivery files only, so the master file never lands in it.
+  # Same file sets as the Airbyte streams these replace. The filters are
+  # load-bearing: the folder also holds spreadsheets, which the connector
+  # otherwise reads as CSV and fails on.
   ddhq_gdrive_tables = {
     election_results        = "goodparty_ddhq_[0-2][0-9][0-9][0-9][0-1][0-9][0-3][0-9].csv"
     election_results_master = "goodparty_ddhq_master.csv"
@@ -43,6 +44,7 @@ resource "databricks_pipeline" "ddhq_gdrive" {
 
   ingestion_definition {
     connection_name = "ddhq_gcp_gdrive_ingestion"
+    source_type     = "GOOGLE_DRIVE"
 
     dynamic "objects" {
       for_each = local.ddhq_gdrive_tables
