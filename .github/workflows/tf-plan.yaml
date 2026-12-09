@@ -135,7 +135,11 @@ jobs:
         id: analyze
         run: |
           terraform show -json tfplan > tfplan.json
-          terraform show -no-color tfplan > tfplan.txt
+          # The summary is posted as a comment on a public repo. Registered models
+          # imported here carry the person who created them and job alerts carry
+          # the contact list, so emails are replaced before the diff is published.
+          terraform show -no-color tfplan \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g' > tfplan.txt
 
           ADDS=$(jq '[.resource_changes[]? | select(.change.actions | contains(["create"])) | select(.change.actions | contains(["delete"]) | not)] | length' tfplan.json)
           CHANGES=$(jq '[.resource_changes[]? | select(.change.actions | contains(["update"]))] | length' tfplan.json)

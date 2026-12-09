@@ -562,6 +562,13 @@ run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
     error_message = "Every scored model is owned by transformer, or a person can still version and alias it."
   }
 
+  # A schema's owner can change the owner of anything in it, which would undo the
+  # line above without touching the models.
+  assert {
+    condition     = databricks_schema.model_predictions.owner == databricks_group.role_transformer.display_name
+    error_message = "model_predictions is owned by transformer too, or its owner can hand a scored model back to a person."
+  }
+
   assert {
     condition     = databricks_job.promote_models.max_concurrent_runs == 1 && length(databricks_job.promote_models.trigger) == 0
     error_message = "The job is started by hand: one run at a time and no trigger."

@@ -46,6 +46,10 @@ resource "databricks_schema" "model_predictions" {
   name         = "model_predictions"
   comment      = "Schema for ML model registration and prediction outputs"
 
+  # A schema's owner can change the owner of anything in it, so leaving this to
+  # whoever created it would put back the person path the model ownership closes.
+  owner = databricks_group.role_transformer.display_name
+
   properties = {
     managed_by = "terraform"
     purpose    = "models"
