@@ -390,6 +390,15 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
   }
 }
 
+run "gp_api_warehouse_stays_warm_when_idle" {
+  command = plan
+
+  assert {
+    condition     = databricks_sql_endpoint.gp_api.auto_stop_mins == 0
+    error_message = "Keep auto-stop off so idle periods do not cause voter queries to wait for a cold start."
+  }
+}
+
 run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   command = plan
 

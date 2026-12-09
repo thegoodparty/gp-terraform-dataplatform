@@ -155,6 +155,14 @@ The policy trusts `repo:thegoodparty/omni:ref:refs/heads/main` with audience
 `https://github.com/thegoodparty`. Adding a job-level `environment:` to that
 workflow changes the token subject and breaks auth until the policy is updated.
 
+### gp-api voter query warehouse
+
+`wh-gp-api` in `warehouses.tf` keeps one X-Small cluster running even when
+idle. Starting from zero clusters can take longer than gp-api's 60-second
+query deadline. The warehouse still scales up to four clusters and scales back
+when demand drops. Review idle compute spend alongside voter query timeouts
+before changing this setting.
+
 ### gp-api Postgres CDC (Lakeflow Connect)
 
 `gp_api_cdc.tf` keeps a copy of gp-api's Aurora database (`gpdb`, schema
