@@ -1,56 +1,10 @@
 # =============================================================================
-# Model promotion and ownership of the scored models
+# Model promotion job
 # =============================================================================
-# The scorers in gp-data-platform load 12 registered models from
-# model_predictions. This file owns those models and the job that promotes new
-# versions of them, so an update reaches prod through a reviewed change to
-# ml/models.yaml there rather than through a person registering a model.
-#
-# Ownership is the control: a model's owner can add versions and move its aliases
-# whatever the schema grants.
-
-locals {
-  # Spelled out rather than read from the other repo: Terraform cannot read it, and
-  # a name that drifted from ml/models.yaml should fail loudly here, not silently
-  # lock a model nothing scores with.
-  scored_models = [
-    "voter_turnout_model_midterm",
-    "voter_turnout_model_even_year_local",
-    "voter_turnout_model_even_year_primary",
-    "voter_turnout_model_off_year_local_lag2",
-    "voter_turnout_model_presidential_lag3",
-    "stateleg_ind_voted",
-    "stateleg_ind_2plusmajorparty_voted",
-    "viabilitywithopponentdata",
-    "viabilitywithoutopenseat",
-    "viabilitynoincumbency",
-    "viabilitynoopponentdata",
-    "viabilitynocandidatedatahs",
-  ]
-}
-
-# Only the owner moves. Every other argument is unset so the plan cannot propose a
-# replacement: name, catalog and schema force one, and storage_location forces one
-# too. A replacement here would take all of a model's versions with it.
-import {
-  for_each = toset(local.scored_models)
-  to       = databricks_registered_model.scored[each.value]
-  id       = "${databricks_catalog.main.name}.${databricks_schema.model_predictions.name}.${each.value}"
-}
-
-resource "databricks_registered_model" "scored" {
-  for_each = toset(local.scored_models)
-
-  name         = each.value
-  catalog_name = databricks_catalog.main.name
-  schema_name  = databricks_schema.model_predictions.name
-
-  owner = databricks_group.role_transformer.display_name
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
+# Runs gp-data-platform's ml/promote_models.py as sp_ml_promoter, so a new model
+# version reaches prod from a reviewed change to ml/models.yaml rather than from a
+# person registering one. The 12 scored models' owner is moved to transformer by
+# hand once, and that ownership is what controls a model.
 
 # Started by hand, with no trigger: a model changes a few times a year, and only
 # code merged to main runs. The run_as principal carries no ordering past its
@@ -102,7 +56,6 @@ resource "databricks_job" "promote_models" {
   depends_on = [
     databricks_mws_permission_assignment.ml_promoter,
     databricks_access_control_rule_set.ml_promoter,
-    databricks_registered_model.scored,
     databricks_grant.model_predictions_transformer_create_model,
     databricks_grant.sandbox_transformer,
   ]

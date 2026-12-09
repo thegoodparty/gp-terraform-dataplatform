@@ -261,8 +261,8 @@ resource "databricks_grants" "mart_schemas" {
   ]
 }
 
-# USE_SCHEMA only. Models no longer arrive through this group: the promote job owns
-# the 12 the scorers load, and an owner can version a model whatever the schema grants.
+# USE_SCHEMA only. People no longer register models here: a model's owner is what
+# controls its versions, and the 12 the scorers load belong to transformer.
 resource "databricks_grant" "model_predictions_ml_users" {
   schema = databricks_schema.model_predictions.id
 

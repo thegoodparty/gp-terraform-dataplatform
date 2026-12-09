@@ -138,11 +138,6 @@ override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 
-# Imported, so the mock provider cannot serve the import; an override does.
-override_resource {
-  target = databricks_registered_model.scored
-}
-
 # Fixed so the run_as test can compare ids at plan time.
 override_resource {
   target          = databricks_service_principal.ml_promoter
@@ -527,10 +522,10 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   }
 }
 
-# The promote job and the model ownership it relies on. A model's owner can add
-# versions and move its aliases whatever the schema grants, so an owner that is not
-# the role, or a group that keeps model rights, puts the people path back.
-run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
+# The promote job runs as one principal, and the group that used to register models
+# keeps no rights to do it. A model's owner is what controls its versions, so leaving
+# CREATE_MODEL here would put the people path back whatever the owners are.
+run "model_promotion_runs_as_one_principal_and_takes_away_the_people_path" {
   command = plan
 
   assert {
@@ -541,10 +536,5 @@ run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
   assert {
     condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
     error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; ownership is what controls a model."
-  }
-
-  assert {
-    condition     = alltrue([for m in databricks_registered_model.scored : m.owner == databricks_group.role_transformer.display_name])
-    error_message = "Every scored model is owned by transformer, or a person can still version and alias it."
   }
 }

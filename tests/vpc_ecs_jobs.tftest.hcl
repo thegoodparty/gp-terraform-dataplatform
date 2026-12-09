@@ -149,11 +149,6 @@ override_resource {
   target = databricks_job.promote_models
 }
 
-# Imported, so the mock provider cannot serve the import; an override does.
-override_resource {
-  target = databricks_registered_model.scored
-}
-
 # Fixed so the policy assertions can compare ARNs at plan time.
 override_resource {
   target          = aws_iam_role.data_platform_jobs_execution["dev"]
