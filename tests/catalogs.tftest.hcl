@@ -143,21 +143,13 @@ override_resource {
   target = databricks_registered_model.scored
 }
 
-# Fixed so the membership and run_as tests can compare ids at plan time.
+# Fixed so the run_as test can compare ids at plan time.
 override_resource {
   target          = databricks_service_principal.ml_promoter
   override_during = plan
   values = {
     id             = "6666666666"
     application_id = "00000000-0000-0000-0000-00000000bbbb"
-  }
-}
-
-override_resource {
-  target          = databricks_group.role_transformer
-  override_during = plan
-  values = {
-    id = "7777777777"
   }
 }
 
