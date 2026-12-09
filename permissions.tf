@@ -712,8 +712,7 @@ locals {
   })
 
   # dev holds personal and CI work, so everyone who builds reads and writes here.
-  # No policy attaches to dev (policies.tf covers the prod catalog only), so a
-  # relation built here from raw is held by these grants alone, not by a mask.
+  # policies_raw_dev.tf masks what it holds for everyone but the clear readers.
   dev_catalog_grants = {
     # USE_SCHEMA is not implied by creating a schema, and analyst has to use the
     # one it creates on its own first run.
