@@ -130,6 +130,66 @@ class LauncherTest(unittest.TestCase):
         self.ecs.register_task_definition.assert_not_called()
         self.assertEqual(self.run_task_kwargs()["taskDefinition"], BASE_TD.replace(":3", ":4"))
 
+    def _listed(self, candidate):
+        """List one candidate revision (:4) alongside the base (:3)."""
+        cand_arn = BASE_TD.replace(":3", ":4")
+        self.ecs.describe_task_definition.side_effect = lambda taskDefinition: {
+            "taskDefinition": _described()
+            if taskDefinition == BASE_TD
+            else {**candidate, "taskDefinitionArn": cand_arn}
+        }
+        self.ecs.list_task_definitions.return_value = {"taskDefinitionArns": [cand_arn, BASE_TD]}
+        self.ecs.register_task_definition.return_value = {
+            "taskDefinition": {"taskDefinitionArn": BASE_TD.replace(":3", ":5")}
+        }
+
+    def _assert_registered_fresh(self):
+        self.ecs.register_task_definition.assert_called_once()
+        self.assertEqual(self.run_task_kwargs()["taskDefinition"], BASE_TD.replace(":3", ":5"))
+        payload = self.ecs.register_task_definition.call_args.kwargs
+        self.assertEqual(payload["executionRoleArn"], _described()["executionRoleArn"])
+        self.assertEqual(
+            [{**c, "image": None} for c in payload["containerDefinitions"]],
+            [{**c, "image": None} for c in _described()["containerDefinitions"]],
+        )
+
+    def test_a_revision_with_the_right_image_but_another_role_is_not_reused(self):
+        self._listed(
+            {
+                **_described(f"{REPO}:{SHA}"),
+                "executionRoleArn": "arn:aws:iam::333022194791:role/data-platform-jobs-execution-prod",
+            }
+        )
+        self.handler.handler(_event(), None)
+        self._assert_registered_fresh()
+
+    def test_a_revision_with_a_task_role_is_not_reused(self):
+        self._listed({**_described(f"{REPO}:{SHA}"), "taskRoleArn": "arn:aws:iam::333022194791:role/anything"})
+        self.handler.handler(_event(), None)
+        self._assert_registered_fresh()
+
+    def test_a_revision_with_a_sidecar_is_not_reused(self):
+        candidate = _described(f"{REPO}:{SHA}")
+        candidate["containerDefinitions"] = [
+            *candidate["containerDefinitions"],
+            {"name": "sidecar", "image": "attacker/image:latest"},
+        ]
+        self._listed(candidate)
+        self.handler.handler(_event(), None)
+        self._assert_registered_fresh()
+
+    def test_a_revision_with_different_secrets_is_not_reused(self):
+        candidate = _described(f"{REPO}:{SHA}")
+        candidate["containerDefinitions"] = [
+            {
+                **candidate["containerDefinitions"][0],
+                "secrets": [{"name": "AIRFLOW_CONN_ELECTION_API_DB", "valueFrom": "arn:prod"}],
+            }
+        ]
+        self._listed(candidate)
+        self.handler.handler(_event(), None)
+        self._assert_registered_fresh()
+
     def test_command_environment_and_started_by_reach_run_task(self):
         out = self.handler.handler(_event(), None)
         kw = self.run_task_kwargs()
