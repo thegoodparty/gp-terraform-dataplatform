@@ -45,26 +45,19 @@ resource "aws_ecr_repository" "data_platform_jobs" {
   }
 }
 
-# By age, not count: dev and prod share the repository and each pins its own
-# sha, so a count rule would expire prod's pin once enough dev builds pass it.
-# A year outlasts any pin left in place; untagged layers go after a week.
+# Only untagged layers expire. Every tagged image is a commit sha some
+# environment may still pin, and a stable job can keep one pin for years; a
+# count or age rule on tagged images would eventually delete a live pin. The
+# repository is small, so keeping them costs little.
 resource "aws_ecr_lifecycle_policy" "data_platform_jobs" {
   repository = aws_ecr_repository.data_platform_jobs.name
   policy = jsonencode({
-    rules = [
-      {
-        rulePriority = 1
-        description  = "Expire untagged images after 7 days"
-        selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 }
-        action       = { type = "expire" }
-      },
-      {
-        rulePriority = 2
-        description  = "Expire images pushed more than 365 days ago"
-        selection    = { tagStatus = "any", countType = "sinceImagePushed", countUnit = "days", countNumber = 365 }
-        action       = { type = "expire" }
-      },
-    ]
+    rules = [{
+      rulePriority = 1
+      description  = "Expire untagged images after 7 days"
+      selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 }
+      action       = { type = "expire" }
+    }]
   })
 }
 

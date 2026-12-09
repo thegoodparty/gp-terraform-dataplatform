@@ -377,11 +377,11 @@ run "task_definition_injects_connections_and_runs_without_a_task_role" {
   }
 }
 
-run "image_cleanup_cannot_expire_a_recent_pin" {
+run "image_cleanup_never_expires_a_pin" {
   command = plan
 
-  # dev and prod share the repository; a count-based rule would expire prod's
-  # pinned sha once enough dev builds were pushed after it.
+  # dev and prod share the repository, and a pin can stay unchanged for
+  # years; any rule on tagged images would eventually expire a live one.
   assert {
     condition = alltrue([
       for r in jsondecode(aws_ecr_lifecycle_policy.data_platform_jobs.policy).rules :
@@ -393,9 +393,9 @@ run "image_cleanup_cannot_expire_a_recent_pin" {
   assert {
     condition = alltrue([
       for r in jsondecode(aws_ecr_lifecycle_policy.data_platform_jobs.policy).rules :
-      r.selection.tagStatus == "untagged" || r.selection.countNumber >= 365
+      r.selection.tagStatus == "untagged"
     ])
-    error_message = "Tagged images must live at least a year."
+    error_message = "Only untagged images may expire: any tagged sha may still be an environment's pin."
   }
 }
 

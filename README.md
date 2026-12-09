@@ -176,7 +176,7 @@ Terraform manages, per Astro environment:
 - the task definition family `data-platform-jobs-<env>`, the log group
   `/ecs/data-platform-jobs-<env>`, and the secrets
   `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
-- one ECR repository, `data-platform-jobs`, with immutable tags. Images expire by age (a year; untagged after a week), not by count, because dev and prod pin into the same repository.
+- one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any sha may still be an environment's pin.
 
 The `vpc_ecs_jobs` output has what each Astro deployment's `vpc_ecs_config`
 Variable needs.
