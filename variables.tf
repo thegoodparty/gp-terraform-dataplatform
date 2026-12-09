@@ -82,11 +82,12 @@ variable "gp_api_cdc_connected_envs" {
   description = <<-EOT
     CDC environments ("dev", "prod") whose Unity Catalog connection, raw schema
     and Postgres replication slot already exist. Only these get the connection
-    grants and the pipeline. The pipeline starts as soon as it is created, so
-    add an env only after its slot exists.
+    grants and the pipeline. The pipeline starts as soon as it is created, so an
+    env joins this list only once its slot exists: merging the change is safe,
+    and the Deploy workflow is what creates the pipeline.
   EOT
   type        = list(string)
-  default     = []
+  default     = ["dev"]
 
   validation {
     condition     = alltrue([for env in var.gp_api_cdc_connected_envs : contains(["dev", "prod"], env)])

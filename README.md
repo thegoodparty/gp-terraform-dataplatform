@@ -179,9 +179,16 @@ personal data. Timestamps without time zone and enums arrive as strings.
 
 Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
 env, `USE_CONNECTION` on the connection for the env's loader and
-`github-action`, `READ` on the scope for the loader, and the pipeline. The
-loaders need no OAuth secret, because a pipeline needs none. Failure emails go
-to the data engineering alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
+`github-action`, `READ` on the scope for the loader, and the pipeline, whose ACL
+it owns so CI is the owner and the loader may run it. The loaders need no OAuth
+secret, because a pipeline needs none. Failure emails go to the data engineering
+alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
+
+`gp_api_cdc_connected_envs` lists the environments that have a connection, a raw
+schema and a replication slot. Its default is `["dev"]`, so merging this repo's
+defaults connects dev. Adding an environment means setting that variable to
+include it. Nothing is created until the `Deploy` workflow runs, which is what
+keeps the slot script and the pipeline in one sitting.
 
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
@@ -209,8 +216,13 @@ Order, per env, dev first:
 2. **Connection**: a Databricks admin creates `gp_api_cdc_<env>` in Catalog
    Explorer with the settings above, skips the wizard's pipeline and catalog
    steps, and sets the owner to `github-action`.
-3. In one sitting, run omni's slot script, then merge a PR here adding the env
-   to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
+3. **Slot**: run omni's `create-gp-api-cdc-slot.sh <env>`. Aurora keeps every
+   change for an unread slot, so start replication only when the Deploy that
+   connects the env is ready to run.
+4. **Pipeline**: set `gp_api_cdc_connected_envs` to include the env, merge, and
+   run `Deploy`. The pipeline starts on creation and takes its first snapshot.
+
+Dev is connected as of this commit, so step 4 for dev is the merge itself.
 
 **Secret columns.** The publication and the Aurora role carry every column.
 `local.gp_api_cdc_excluded_columns` lists the columns the pipeline drops before
@@ -223,8 +235,11 @@ otherwise. Never list a key column. The values still travel in the WAL stream
 and may sit in the pipeline's staging volume in the destination schema.
 
 **Compute.** Serverless by default, set per environment in
-`gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
-policy (`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline.
+`gp_api_cdc_serverless`. Serverless compute cannot use the VPC peering, so it
+reaches Aurora through the replication NLB. Moving an environment to classic
+would reach Aurora directly over the peering, and also needs a cluster policy
+(`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline, which this
+file does not set.
 
 ### gp-api Postgres federation (Lakehouse Federation)
 
