@@ -24,6 +24,9 @@ locals {
     ballotready = {
       comment = "BallotReady's weekly S3 CSV exports, landed append-only by COPY INTO"
     }
+    ddhq = {
+      comment = "DDHQ election results CSVs from the shared Google Drive folder"
+    }
   }
 }
 
