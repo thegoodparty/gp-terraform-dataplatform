@@ -129,12 +129,13 @@ jobs:
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_AUTH_TYPE: github-oidc
           DATABRICKS_TOKEN_AUDIENCE: https://github.com/thegoodparty
-        # Every run and artifact of this workflow is world-readable, and the plan
-        # diff carries the creator of each imported resource and the alert contact
-        # list. Filter the log, and mask the ids the log would otherwise repeat.
+        # Every run of this workflow is world-readable, and the plan diff carries
+        # the creator of each imported resource. The contact list is sensitive, so
+        # this filter is the second line, and stderr is included: a diagnostic can
+        # quote a value too.
         run: |
           set -o pipefail
-          terraform plan -lock-timeout=5m -out=tfplan \
+          terraform plan -lock-timeout=5m -out=tfplan 2>&1 \
             | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g'
 
       - name: Analyze Plan

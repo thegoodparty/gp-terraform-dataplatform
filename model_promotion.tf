@@ -75,6 +75,8 @@ resource "databricks_job" "promote_models" {
     on_failure = var.data_engineering_contact_emails
   }
 
+  # The safety of running with transformer's rights rests on this branch: only
+  # merged, reviewed code runs, so gp-data-platform's main must stay protected.
   git_source {
     url      = "https://github.com/thegoodparty/gp-data-platform"
     provider = "gitHub"

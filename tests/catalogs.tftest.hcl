@@ -562,11 +562,28 @@ run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
     error_message = "Every scored model is owned by transformer, or a person can still version and alias it."
   }
 
+  # The privileges are what the revoke and the grant add; a widened one here is a
+  # path around the ownership control.
+  assert {
+    condition     = toset(databricks_grant.model_predictions_transformer_create_model.privileges) == toset(["CREATE_MODEL"])
+    error_message = "transformer gets CREATE_MODEL on model_predictions and nothing else."
+  }
+
+  assert {
+    condition     = toset(databricks_grant.sandbox_transformer.privileges) == toset(["EXECUTE"])
+    error_message = "transformer gets EXECUTE on sandbox, which is what copying a source version needs."
+  }
+
   # A schema's owner can change the owner of anything in it, which would undo the
   # line above without touching the models.
   assert {
     condition     = databricks_schema.model_predictions.owner == databricks_group.role_transformer.display_name
     error_message = "model_predictions is owned by transformer too, or its owner can hand a scored model back to a person."
+  }
+
+  assert {
+    condition     = length(databricks_registered_model.scored) == length(local.scored_models) && length(local.scored_models) > 0
+    error_message = "A list emptied by mistake would transfer no models and still pass the ownership check."
   }
 
   assert {
