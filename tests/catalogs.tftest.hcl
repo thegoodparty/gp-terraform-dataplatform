@@ -410,8 +410,14 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
   }
 }
 
+# Dev is on by default, so the disposition of "nothing connected" needs an
+# explicit override to stay covered.
 run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   command = plan
+
+  variables {
+    gp_api_cdc_connected_envs = []
+  }
 
   assert {
     condition     = length(databricks_pipeline.gp_api_cdc) == 0
@@ -469,6 +475,42 @@ run "gp_api_cdc_dev_runs_as_its_own_loader_into_raw" {
   assert {
     condition     = databricks_secret_acl.gp_api_cdc_loader["dev"].principal == "00000000-0000-0000-0000-00000000dddd" && databricks_secret_acl.gp_api_cdc_loader["dev"].permission == "READ"
     error_message = "The dev loader reads the scope that holds the Postgres password."
+  }
+}
+
+run "gp_api_cdc_connects_dev_by_default" {
+  command = plan
+
+  assert {
+    condition     = toset(keys(databricks_pipeline.gp_api_cdc)) == toset(["dev"])
+    error_message = "Dev is the only connected environment until prod's slot exists."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].name == "gp-api-dev-cdc" && databricks_pipeline.gp_api_cdc["dev"].continuous
+    error_message = "Dev's pipeline is gp-api-dev-cdc, and it does not stop between updates."
+  }
+
+  # Authoritative ACL: CI owns the pipeline, the loader may run it.
+  assert {
+    condition = [
+      for a in databricks_permissions.gp_api_cdc_pipeline["dev"].access_control : a.permission_level
+      if a.service_principal_name == "00000000-0000-0000-0000-000000000001"
+    ] == ["IS_OWNER"]
+    error_message = "github-action owns the pipeline, not a person."
+  }
+
+  assert {
+    condition = [
+      for a in databricks_permissions.gp_api_cdc_pipeline["dev"].access_control : a.permission_level
+      if a.service_principal_name == "00000000-0000-0000-0000-00000000dddd"
+    ] == ["CAN_RUN"]
+    error_message = "The dev loader runs the pipeline, so it may run it."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].serverless
+    error_message = "Dev starts on serverless, through the replication NLB."
   }
 }
 

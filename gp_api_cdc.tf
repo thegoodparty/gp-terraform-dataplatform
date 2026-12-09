@@ -183,3 +183,21 @@ resource "databricks_pipeline" "gp_api_cdc" {
     databricks_grants.metastore,
   ]
 }
+
+# Authoritative for the pipeline's ACL, so it belongs to github-action instead
+# of the CI service principal's owner. The loader runs the pipeline, so it can
+# start it after a failure.
+resource "databricks_permissions" "gp_api_cdc_pipeline" {
+  for_each    = local.gp_api_cdc_connected
+  pipeline_id = databricks_pipeline.gp_api_cdc[each.key].id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
+
+  access_control {
+    service_principal_name = databricks_service_principal.raw_source_loader[each.value.schema].application_id
+    permission_level       = "CAN_RUN"
+  }
+}
