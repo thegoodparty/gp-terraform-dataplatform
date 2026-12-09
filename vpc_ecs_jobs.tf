@@ -54,7 +54,7 @@ data "aws_security_group" "data_platform_jobs" {
 
 resource "aws_ecr_repository" "data_platform_jobs" {
   name = local.data_platform_jobs
-  # The DAG pins a commit sha; immutable tags keep that sha one image.
+  # Tags are include/ digests; immutable, so a digest is always one image.
   image_tag_mutability = "IMMUTABLE"
   tags                 = { Project = local.data_platform_jobs }
 
@@ -63,7 +63,7 @@ resource "aws_ecr_repository" "data_platform_jobs" {
   }
 }
 
-# Only untagged layers expire. Every tagged image is a commit sha some
+# Only untagged layers expire. Every tagged image is an include/ digest some
 # environment may still pin, and a stable job can keep one pin for years; a
 # count or age rule on tagged images would eventually delete a live pin. The
 # repository is small, so keeping them costs little.
@@ -206,10 +206,6 @@ resource "aws_ecs_task_definition" "data_platform_jobs" {
     }
   }])
 }
-
-# -----------------------------------------------------------------------------
-# Launcher role: what the Astro deployment assumes to run and watch the tasks.
-# -----------------------------------------------------------------------------
 
 # -----------------------------------------------------------------------------
 # Launcher function: the only thing that starts job tasks. Its settings come

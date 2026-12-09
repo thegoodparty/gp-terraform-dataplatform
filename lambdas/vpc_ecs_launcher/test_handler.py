@@ -153,6 +153,14 @@ class LauncherTest(unittest.TestCase):
             [{**c, "image": None} for c in _described()["containerDefinitions"]],
         )
 
+    def test_a_revision_identical_but_for_its_image_is_not_reused(self):
+        """An earlier run's pinned copy: same base in every field, other image."""
+        self._listed(_described(f"{REPO}:{'f' * 64}"))
+        self.handler.handler(_event(), None)
+        self._assert_registered_fresh()
+        payload = self.ecs.register_task_definition.call_args.kwargs
+        self.assertEqual(payload["containerDefinitions"][0]["image"], f"{REPO}:{SHA}")
+
     def test_a_revision_with_the_right_image_but_another_role_is_not_reused(self):
         self._listed(
             {
