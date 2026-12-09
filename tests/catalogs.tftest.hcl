@@ -326,7 +326,7 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready"])
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq"])
     error_message = "amplitude, hubspot and ballotready are the per-source schemas; a change here is a new source or a removed one."
   }
 }
@@ -511,5 +511,34 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   assert {
     condition     = contains(local.metastore_grants["amplitude_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
     error_message = "The Amplitude pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+}
+
+run "the_ddhq_pipeline_runs_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gdrive.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The DDHQ pipeline runs as sp_ddhq_loader, not as a person or the shared ingestor."
+  }
+
+  assert {
+    condition     = databricks_pipeline.ddhq_gdrive.catalog == "raw" && databricks_pipeline.ddhq_gdrive.schema == "ddhq"
+    error_message = "The DDHQ pipeline writes raw.ddhq."
+  }
+
+  assert {
+    condition     = databricks_job.ddhq_gdrive.run_as[0].service_principal_name == databricks_service_principal.raw_source_loader["ddhq"].application_id
+    error_message = "The job that starts the pipeline runs as the loader, not as a person."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.ddhq_gdrive_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the DDHQ job, not a person."
+  }
+
+  assert {
+    condition     = databricks_grant.ddhq_gdrive_connection.principal == databricks_service_principal.raw_source_loader["ddhq"].application_id && databricks_grant.ddhq_gdrive_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "The pipeline's run-as identity needs USE_CONNECTION on the connection, and nothing more."
   }
 }
