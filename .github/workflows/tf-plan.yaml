@@ -92,6 +92,10 @@ jobs:
           ASTRO_ASSUME_ROLE_EXTERNAL_ID_DEV: ${{ vars.ASTRO_ASSUME_ROLE_EXTERNAL_ID_DEV }}
           ASTRO_ASSUME_ROLE_EXTERNAL_ID_PROD: ${{ vars.ASTRO_ASSUME_ROLE_EXTERNAL_ID_PROD }}
         run: |
+          # A workflow command outranks any masking of the step's own env, so this
+          # also blanks the value in the "env:" block GitHub prints for the step.
+          echo "::add-mask::$DATA_ENGINEERING_CONTACT_EMAILS"
+
           # DATA_ENGINEERING_CONTACT_EMAILS should be a JSON array: ["email1", "email2"]
           if [ -z "$DATA_ENGINEERING_CONTACT_EMAILS" ] || [ "$DATA_ENGINEERING_CONTACT_EMAILS" = "[]" ]; then
             echo "::error::DATA_ENGINEERING_CONTACT_EMAILS is empty or not configured"
@@ -130,9 +134,8 @@ jobs:
           DATABRICKS_AUTH_TYPE: github-oidc
           DATABRICKS_TOKEN_AUDIENCE: https://github.com/thegoodparty
         # Every run of this workflow is world-readable, and the plan diff carries
-        # the creator of each imported resource. The contact list is sensitive, so
-        # this filter is the second line, and stderr is included: a diagnostic can
-        # quote a value too.
+        # the creator of each imported resource. The contact list is masked where it
+        # is read; this filter catches whatever else the plan or a diagnostic quotes.
         run: |
           set -o pipefail
           terraform plan -lock-timeout=5m -out=tfplan 2>&1 \
