@@ -138,7 +138,28 @@ override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 
+# Imported, so the mock provider cannot serve the import; an override does.
+override_resource {
+  target = databricks_registered_model.scored
+}
 
+# Fixed so the membership and run_as tests can compare ids at plan time.
+override_resource {
+  target          = databricks_service_principal.ml_promoter
+  override_during = plan
+  values = {
+    id             = "6666666666"
+    application_id = "00000000-0000-0000-0000-00000000bbbb"
+  }
+}
+
+override_resource {
+  target          = databricks_group.role_transformer
+  override_during = plan
+  values = {
+    id = "7777777777"
+  }
+}
 
 variables {
   databricks_account_id           = "00000000-0000-0000-0000-000000000000"
@@ -511,5 +532,43 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   assert {
     condition     = contains(local.metastore_grants["amplitude_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
     error_message = "The Amplitude pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+}
+
+# The promote job and the model ownership it relies on. A model's owner can add
+# versions and move aliases whatever the schema grants, so ownership is what keeps
+# a model change to a reviewed pull request; ml-users holding model privileges, or
+# an owner that is not a role, puts the people path back.
+run "model_promotion_runs_as_one_principal_and_owns_what_it_promotes" {
+  command = plan
+
+  assert {
+    condition     = databricks_job.promote_models.run_as[0].service_principal_name == databricks_service_principal.ml_promoter.application_id
+    error_message = "The promote job runs as sp_ml_promoter, never as the person who starts it."
+  }
+
+  assert {
+    condition     = databricks_group_member.ml_promoter_in_transformer.member_id == databricks_service_principal.ml_promoter.id && databricks_group_member.ml_promoter_in_transformer.group_id == databricks_group.role_transformer.id
+    error_message = "The promoter acts through transformer, so its rights are the role's and not a grant set of its own."
+  }
+
+  assert {
+    condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
+    error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; ownership is what controls a model."
+  }
+
+  assert {
+    condition     = alltrue([for m in databricks_registered_model.scored : m.owner == databricks_group.role_transformer.display_name])
+    error_message = "Every scored model is owned by transformer, or a person can still version and alias it."
+  }
+
+  assert {
+    condition     = databricks_job.promote_models.max_concurrent_runs == 1 && length(databricks_job.promote_models.trigger) == 0
+    error_message = "The job is started by hand: one run at a time and no trigger."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.promote_models_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the promote job, not a person."
   }
 }

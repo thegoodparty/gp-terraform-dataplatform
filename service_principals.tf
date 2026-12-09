@@ -204,6 +204,44 @@ resource "databricks_mws_permission_assignment" "sheriff" {
   permissions  = ["USER"]
 }
 
+# Runs the model promotion job (model_promotion.tf), so a model reaches prod from
+# a reviewed manifest rather than from a person registering one. Created here for
+# the same reason as the raw source loaders: setting the job's run_as needs the
+# servicePrincipal.user role, and managing a principal Terraform does not own
+# would overwrite a rule set we cannot see.
+resource "databricks_service_principal" "ml_promoter" {
+  provider     = databricks.account
+  display_name = "sp_ml_promoter"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "ml_promoter" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_service_principal.ml_promoter.id
+  permissions  = ["USER"]
+}
+
+# The rule set is authoritative, so it keeps github-action's Manager role, which
+# it holds as the creator, next to the User role run_as needs.
+resource "databricks_access_control_rule_set" "ml_promoter" {
+  provider = databricks.account
+  name     = "accounts/${var.databricks_account_id}/servicePrincipals/${databricks_service_principal.ml_promoter.application_id}/ruleSets/default"
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.manager"
+  }
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.user"
+  }
+}
+
 # GitHub OIDC federation for this repo's CI, which runs as the github-action SP
 # (data source in groups.tf). One subject per caller: PR plans, Deploy's plan on
 # main, and the apply job, which runs in the `production` environment.

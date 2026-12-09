@@ -87,6 +87,14 @@ resource "databricks_group_member" "dbt_cloud_in_transformer" {
   member_id = data.databricks_service_principal.dbt_cloud.id
 }
 
+# The promote job copies model versions into model_predictions and moves their
+# aliases, so it holds transformer's rights rather than a grant of its own.
+resource "databricks_group_member" "ml_promoter_in_transformer" {
+  provider  = databricks.account
+  group_id  = databricks_group.role_transformer.id
+  member_id = databricks_service_principal.ml_promoter.id
+}
+
 # delegate (Swarm and the PR reviewer) reads prod masked, as analyst.
 resource "databricks_group_member" "delegate_in_analyst" {
   provider  = databricks.account
