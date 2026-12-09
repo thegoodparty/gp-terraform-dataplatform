@@ -171,7 +171,7 @@ network placement and base revision.
 Terraform manages, per Astro environment:
 
 - `data-platform-jobs-launcher-<env>`, the launcher function. Airflow passes
-  it an image sha, a command, non-credential environment variables and a
+  it an image tag (the digest of gp-data-platform's `include/`), a command, non-credential environment variables and a
   `startedBy` key, and nothing else. It copies Terraform's own task definition
   revision with that image (reusing an earlier copy for the same image), and
   starts the task on its own cluster in the private subnets with its own
@@ -189,7 +189,7 @@ Terraform manages, per Astro environment:
 - the task definition family `data-platform-jobs-<env>`, the log group
   `/ecs/data-platform-jobs-<env>`, and the secrets
   `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
-- one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any sha may still be an environment's pin.
+- one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any digest may still be what an environment's deployed DAG asks for.
 
 A bad pinned revision is never carried forward: the launcher always starts
 from Terraform's revision, so a fix applied here reaches the next run.

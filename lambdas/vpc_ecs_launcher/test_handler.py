@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-SHA = "0123456789abcdef0123456789abcdef01234567"
+SHA = "0123456789abcdef" * 4  # an include/ digest
 REPO = "333022194791.dkr.ecr.us-west-2.amazonaws.com/data-platform-jobs"
 BASE_TD = "arn:aws:ecs:us-west-2:333022194791:task-definition/data-platform-jobs-dev:3"
 ENV = {
@@ -149,7 +149,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(out, {"task_arn": "arn:aws:ecs:us-west-2:333022194791:task/data-platform-jobs-dev/t1"})
 
     def test_a_malformed_image_tag_is_refused(self):
-        for tag in ("", "latest", SHA[:-1], SHA.upper(), None):
+        for tag in ("", "latest", SHA[:-1], SHA.upper(), None, "0123456789abcdef0123456789abcdef01234567"):
             with self.assertRaisesRegex(ValueError, "image_tag"):
                 self.handler.handler(_event(image_tag=tag), None)
         self.ecs.run_task.assert_not_called()

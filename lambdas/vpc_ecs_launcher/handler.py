@@ -5,7 +5,7 @@ for a task's subnets or security groups, so a dev identity allowed to run
 tasks could attach the prod security group and reach the prod database. This
 function holds those settings instead, from its own environment variables,
 which Terraform sets per environment. The caller passes only what a step
-varies: the image tag, the command, non-credential environment variables, and
+varies: the image tag (a content digest), the command, non-credential environment variables, and
 the startedBy key Airflow reattaches by.
 
 The image is pinned on a copy of Terraform's own task definition revision
@@ -19,7 +19,9 @@ import re
 import boto3
 
 CONTAINER = "job"
-SHA = re.compile(r"[0-9a-f]{40}")
+# The image tag CI pushes: the sha256 digest of the include/ tree the image
+# holds (gp-data-platform, include/vpc_jobs/image_tag.py).
+DIGEST = re.compile(r"[0-9a-f]{64}")
 ALLOWED_KEYS = {"image_tag", "started_by", "command", "environment"}
 # Returned by DescribeTaskDefinition, refused by RegisterTaskDefinition.
 READ_ONLY = {
@@ -46,8 +48,8 @@ def _validate(event):
         raise ValueError(f"unexpected keys: {sorted(unexpected)}; only {sorted(ALLOWED_KEYS)} are accepted")
 
     tag = event.get("image_tag")
-    if not isinstance(tag, str) or not SHA.fullmatch(tag):
-        raise ValueError(f"image_tag must be a 40-hex commit sha, got {tag!r}")
+    if not isinstance(tag, str) or not DIGEST.fullmatch(tag):
+        raise ValueError(f"image_tag must be a 64-hex include/ digest, got {tag!r}")
 
     started_by = event.get("started_by")
     if not isinstance(started_by, str) or not 0 < len(started_by) <= 36:
