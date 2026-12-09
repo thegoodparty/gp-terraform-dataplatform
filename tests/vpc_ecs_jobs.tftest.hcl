@@ -245,6 +245,32 @@ run "each_launcher_trusts_only_its_own_astro_deployment" {
 run "launcher_passes_only_the_execution_role" {
   command = plan
 
+  # The scoping asserts below hold vacuously if the action they look for is
+  # renamed or wildcarded away, so pin that each guarded action is there once,
+  # and that no action anywhere is a wildcard.
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for action in ["iam:PassRole", "ecs:RunTask"] :
+        length([
+          for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s
+          if contains(flatten([s.Action]), action)
+        ]) == 1
+      ])
+    ])
+    error_message = "iam:PassRole and ecs:RunTask must each appear in exactly one launcher statement."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
+        alltrue([for a in flatten([s.Action]) : !strcontains(a, "*")])
+      ])
+    ])
+    error_message = "No launcher action may be a wildcard."
+  }
+
   assert {
     condition = alltrue([
       for env in ["dev", "prod"] : alltrue([
@@ -270,6 +296,27 @@ run "launcher_passes_only_the_execution_role" {
 
 run "execution_role_reads_only_its_own_secrets" {
   command = plan
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] :
+      length([
+        for s in jsondecode(aws_iam_role_policy.data_platform_jobs_execution[env].policy).Statement : s
+        if contains(flatten([s.Action]), "secretsmanager:GetSecretValue")
+      ]) == 1
+    ])
+    error_message = "secretsmanager:GetSecretValue must appear in exactly one execution-role statement."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.data_platform_jobs_execution[env].policy).Statement :
+        alltrue([for a in flatten([s.Action]) : !strcontains(a, "*")])
+      ])
+    ])
+    error_message = "No execution-role action may be a wildcard."
+  }
 
   assert {
     condition = alltrue([
@@ -327,5 +374,27 @@ run "task_definition_injects_connections_and_runs_without_a_task_role" {
       && jsondecode(aws_ecs_task_definition.data_platform_jobs[env].container_definitions)[0].logConfiguration.options["awslogs-stream-prefix"] == "job"
     ])
     error_message = "Container `job` with stream prefix `job`: the operator reads job/job/<task id>."
+  }
+}
+
+run "image_cleanup_cannot_expire_a_recent_pin" {
+  command = plan
+
+  # dev and prod share the repository; a count-based rule would expire prod's
+  # pinned sha once enough dev builds were pushed after it.
+  assert {
+    condition = alltrue([
+      for r in jsondecode(aws_ecr_lifecycle_policy.data_platform_jobs.policy).rules :
+      r.selection.countType != "imageCountMoreThan"
+    ])
+    error_message = "No count-based expiry on a repository that several environments pin into."
+  }
+
+  assert {
+    condition = alltrue([
+      for r in jsondecode(aws_ecr_lifecycle_policy.data_platform_jobs.policy).rules :
+      r.selection.tagStatus == "untagged" || r.selection.countNumber >= 365
+    ])
+    error_message = "Tagged images must live at least a year."
   }
 }
