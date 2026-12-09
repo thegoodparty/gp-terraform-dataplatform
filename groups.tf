@@ -17,19 +17,9 @@ data "databricks_service_principal" "ai_infra" {
   display_name = "ai-infra"
 }
 
-data "databricks_service_principal" "zapier" {
-  provider     = databricks.account
-  display_name = "zapier"
-}
-
 data "databricks_service_principal" "github_action" {
   provider     = databricks.account
   display_name = "github-action"
-}
-
-data "databricks_service_principal" "looker_studio" {
-  provider     = databricks.account
-  display_name = "looker-studio"
 }
 
 # Data sources for existing groups (managed outside Terraform)
@@ -106,34 +96,6 @@ resource "databricks_group" "mart_readers_account" {
   }
 }
 
-# dbt developers group for day-to-day dbt users
-# Can read all mart data
-resource "databricks_group" "dbt_developers_account" {
-  provider     = databricks.account
-  display_name = "dbt_developers"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Genie Civics Beta group - members added manually in console
-resource "databricks_group" "genie_civics" {
-  provider     = databricks.account
-  display_name = "genie_civics"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-# Add genie_civics as a member of mart_civics_readers
-resource "databricks_group_member" "genie_civics_in_mart_civics_readers" {
-  provider  = databricks.account
-  group_id  = databricks_group.mart_readers_account["civics"].id
-  member_id = databricks_group.genie_civics.id
-}
-
 # The single Sigma connection runs as the sigma SP, so every mart Sigma serves is
 # a membership here. Which Sigma users see which schema is decided in Sigma's own
 # grants (Sigma is PAT-only on our plan, so Databricks never sees the person).
@@ -190,28 +152,12 @@ resource "databricks_group_member" "agent_in_mart_readers" {
 # Assign account groups to workspace
 # This makes the account-level groups visible and usable within the workspace
 
-# Assign genie_civics to workspace
-resource "databricks_mws_permission_assignment" "genie_civics" {
-  provider     = databricks.account
-  workspace_id = var.workspace_id
-  principal_id = databricks_group.genie_civics.id
-  permissions  = ["USER"]
-}
-
 # Assign mart reader groups to workspace
 resource "databricks_mws_permission_assignment" "mart_readers" {
   for_each     = local.marts_map
   provider     = databricks.account
   workspace_id = var.workspace_id
   principal_id = databricks_group.mart_readers_account[each.key].id
-  permissions  = ["USER"]
-}
-
-# Assign dbt-developers to workspace
-resource "databricks_mws_permission_assignment" "dbt_developers" {
-  provider     = databricks.account
-  workspace_id = var.workspace_id
-  principal_id = databricks_group.dbt_developers_account.id
   permissions  = ["USER"]
 }
 

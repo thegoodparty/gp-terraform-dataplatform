@@ -24,11 +24,6 @@ output "mart_reader_groups" {
   }
 }
 
-output "dbt_developers_group" {
-  description = "Display name of dbt-developers account-level group"
-  value       = databricks_group.dbt_developers_account.display_name
-}
-
 # =============================================================================
 # L2 Voter-File Staging Outputs
 # =============================================================================
