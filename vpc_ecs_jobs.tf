@@ -28,10 +28,22 @@ locals {
     "databricks"      = "AIRFLOW_CONN_DATABRICKS"
   }
 
+  # gp-master-api VPC and its private subnets (omni, gp-api deploy vpc.ts).
+  data_platform_jobs_vpc_id  = "vpc-0763fa52c32ebcf6a"
+  data_platform_jobs_subnets = ["subnet-053357b931f0524d4", "subnet-0bb591861f72dcb7f"]
+
   data_platform_jobs_cluster_arn = {
     for env in keys(local.astro_workload_identities) :
     env => "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:cluster/${local.data_platform_jobs}-${env}"
   }
+}
+
+# omni's (data-platform-jobs.ts, gp-api deploy), looked up so the launcher's
+# placement is pinned here rather than passed in by Airflow.
+data "aws_security_group" "data_platform_jobs" {
+  for_each = local.astro_workload_identities
+  name     = "${local.data_platform_jobs}-${each.key}"
+  vpc_id   = local.data_platform_jobs_vpc_id
 }
 
 resource "aws_ecr_repository" "data_platform_jobs" {
@@ -142,9 +154,10 @@ resource "aws_iam_role_policy" "data_platform_jobs_execution" {
 }
 
 # -----------------------------------------------------------------------------
-# Task definition family. Airflow registers a revision per run with the pinned
-# image (ECS cannot override an image at run time); everything else here is
-# copied into that revision unchanged.
+# Task definition family. Terraform's revision is the launcher's base: it
+# registers a copy with only the pinned image changed (ECS cannot override an
+# image at run time), and always copies this revision, never the newest, so a
+# Terraform apply is always the recovery from a bad one.
 # -----------------------------------------------------------------------------
 
 resource "aws_ecs_task_definition" "data_platform_jobs" {
@@ -192,11 +205,125 @@ resource "aws_ecs_task_definition" "data_platform_jobs" {
 # Launcher role: what the Astro deployment assumes to run and watch the tasks.
 # -----------------------------------------------------------------------------
 
+# -----------------------------------------------------------------------------
+# Launcher function: the only thing that starts job tasks. Its settings come
+# from Terraform, not from the caller.
+# -----------------------------------------------------------------------------
+
+data "archive_file" "vpc_ecs_launcher" {
+  type        = "zip"
+  source_file = "${path.module}/lambdas/vpc_ecs_launcher/handler.py"
+  output_path = "${path.module}/.terraform/vpc_ecs_launcher.zip"
+}
+
+resource "aws_iam_role" "vpc_ecs_launcher_function" {
+  for_each = local.astro_workload_identities
+
+  name        = "${local.data_platform_jobs}-launcher-${each.key}"
+  description = "Runs the ${each.key} launcher function: starts job tasks with the ${each.key} network placement."
+  tags        = { Project = local.data_platform_jobs, Environment = each.key }
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "vpc_ecs_launcher_function" {
+  for_each = local.astro_workload_identities
+
+  name = "start-job-tasks"
+  role = aws_iam_role.vpc_ecs_launcher_function[each.key].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "RunJobTasks"
+        Effect   = "Allow"
+        Action   = "ecs:RunTask"
+        Resource = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.data_platform_jobs}-${each.key}:*"
+        Condition = {
+          ArnEquals = { "ecs:cluster" = local.data_platform_jobs_cluster_arn[each.key] }
+        }
+      },
+      {
+        # Neither action is reliably scopable by family. Only this function
+        # holds them, and it copies only Terraform's own revision.
+        Sid      = "PinJobImage"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition", "ecs:ListTaskDefinitions"]
+        Resource = "*"
+      },
+      {
+        Sid      = "PassExecutionRole"
+        Effect   = "Allow"
+        Action   = "iam:PassRole"
+        Resource = aws_iam_role.data_platform_jobs_execution[each.key].arn
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
+        }
+      },
+      {
+        Sid      = "WriteFunctionLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.vpc_ecs_launcher[each.key].arn}:*"
+      },
+    ]
+  })
+}
+
+resource "aws_cloudwatch_log_group" "vpc_ecs_launcher" {
+  for_each = local.astro_workload_identities
+
+  name              = "/aws/lambda/${local.data_platform_jobs}-launcher-${each.key}"
+  retention_in_days = 90
+  tags              = { Project = local.data_platform_jobs, Environment = each.key }
+}
+
+resource "aws_lambda_function" "vpc_ecs_launcher" {
+  for_each = local.astro_workload_identities
+
+  function_name    = "${local.data_platform_jobs}-launcher-${each.key}"
+  description      = "Starts ${each.key} in-VPC Airflow job tasks with fixed ${each.key} network placement."
+  role             = aws_iam_role.vpc_ecs_launcher_function[each.key].arn
+  runtime          = "python3.13"
+  handler          = "handler.handler"
+  filename         = data.archive_file.vpc_ecs_launcher.output_path
+  source_code_hash = data.archive_file.vpc_ecs_launcher.output_base64sha256
+  timeout          = 60
+  tags             = { Project = local.data_platform_jobs, Environment = each.key }
+
+  environment {
+    variables = {
+      CLUSTER              = "${local.data_platform_jobs}-${each.key}"
+      SUBNETS              = join(",", local.data_platform_jobs_subnets)
+      SECURITY_GROUP       = data.aws_security_group.data_platform_jobs[each.key].id
+      BASE_TASK_DEFINITION = aws_ecs_task_definition.data_platform_jobs[each.key].arn
+      IMAGE_REPOSITORY     = aws_ecr_repository.data_platform_jobs.repository_url
+    }
+  }
+
+  depends_on = [aws_cloudwatch_log_group.vpc_ecs_launcher]
+}
+
+# -----------------------------------------------------------------------------
+# Astro's role: invoke its own launcher, then watch, stop and read its tasks.
+# No RunTask, RegisterTaskDefinition or PassRole.
+# -----------------------------------------------------------------------------
+
 resource "aws_iam_role" "airflow_ecs_launcher" {
   for_each = local.astro_workload_identities
 
   name        = "airflow-ecs-launcher-${each.key}"
-  description = "Assumed by the ${each.key} Astro deployment to run in-VPC job tasks on ${local.data_platform_jobs}-${each.key}."
+  description = "Assumed by the ${each.key} Astro deployment to start in-VPC job tasks through its own launcher function and watch them."
   tags        = { Project = local.data_platform_jobs, Environment = each.key }
 
   assume_role_policy = local.astro_assume_role_policy[each.key]
@@ -211,13 +338,10 @@ resource "aws_iam_role_policy" "airflow_ecs_launcher" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "RunJobTasks"
+        Sid      = "InvokeOwnLauncher"
         Effect   = "Allow"
-        Action   = "ecs:RunTask"
-        Resource = "arn:aws:ecs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:task-definition/${local.data_platform_jobs}-${each.key}:*"
-        Condition = {
-          ArnEquals = { "ecs:cluster" = local.data_platform_jobs_cluster_arn[each.key] }
-        }
+        Action   = "lambda:InvokeFunction"
+        Resource = aws_lambda_function.vpc_ecs_launcher[each.key].arn
       },
       {
         Sid      = "WatchJobTasks"
@@ -233,27 +357,6 @@ resource "aws_iam_role_policy" "airflow_ecs_launcher" {
         Resource = "*"
         Condition = {
           ArnEquals = { "ecs:cluster" = local.data_platform_jobs_cluster_arn[each.key] }
-        }
-      },
-      {
-        # Neither action is reliably scopable by family (the ECS guide says
-        # task definition actions take no resource-level permissions), so a
-        # launcher can register into the other environment's family. The
-        # operator refuses to copy any revision whose family, execution role
-        # or task role is not its own environment's, so such a revision stops
-        # that environment's runs instead of carrying forward.
-        Sid      = "PinJobImage"
-        Effect   = "Allow"
-        Action   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]
-        Resource = "*"
-      },
-      {
-        Sid      = "PassExecutionRole"
-        Effect   = "Allow"
-        Action   = "iam:PassRole"
-        Resource = aws_iam_role.data_platform_jobs_execution[each.key].arn
-        Condition = {
-          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }
       },
       {

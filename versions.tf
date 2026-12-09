@@ -29,5 +29,10 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.13"
     }
+    # Zips the in-VPC job launcher function (vpc_ecs_jobs.tf).
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 }

@@ -38,3 +38,25 @@ jobs:
 
       - name: Terraform Test
         run: terraform test
+
+  launcher:
+    name: Launcher function tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      # The runtime the function is deployed on (vpc_ecs_jobs.tf).
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install boto3
+        run: pip install boto3
+
+      - name: Test the launcher
+        run: python -m unittest discover -s lambdas/vpc_ecs_launcher -v

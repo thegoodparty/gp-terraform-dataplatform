@@ -166,15 +166,13 @@ output "sheriff_databricks_application_id" {
 }
 
 output "vpc_ecs_jobs" {
-  description = "Per Astro environment, the values its vpc_ecs_config Variable and aws_vpc_ecs connection need (subnets and security group come from omni)"
+  description = "Per Astro environment, what its vpc_ecs_config Variable and aws_vpc_ecs connection need"
   value = {
     for env in keys(local.astro_workload_identities) : env => {
-      launcher_role_arn      = aws_iam_role.airflow_ecs_launcher[env].arn
-      task_definition_family = aws_ecs_task_definition.data_platform_jobs[env].family
-      log_group              = aws_cloudwatch_log_group.data_platform_jobs[env].name
-      image_repository       = aws_ecr_repository.data_platform_jobs.repository_url
-      execution_role_arn     = aws_iam_role.data_platform_jobs_execution[env].arn
-      cluster                = "${local.data_platform_jobs}-${env}"
+      launcher_role_arn = aws_iam_role.airflow_ecs_launcher[env].arn
+      launcher_function = aws_lambda_function.vpc_ecs_launcher[env].function_name
+      cluster           = "${local.data_platform_jobs}-${env}"
+      log_group         = aws_cloudwatch_log_group.data_platform_jobs[env].name
     }
   }
 }

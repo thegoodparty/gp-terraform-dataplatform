@@ -162,14 +162,27 @@ Astro's workers sit outside our VPC, so a DAG step that has to reach a private
 resource (today, the election database sync) runs as a Fargate task in the
 gp-master-api VPC's private subnets. Airflow launches it and reads its logs.
 
+Astro never starts a task itself. IAM has no condition key for a task's
+subnets or security groups, so an identity allowed `ecs:RunTask` could attach
+the other environment's security group and reach its database. Each
+environment has a launcher function instead, which holds its own cluster,
+network placement and base revision.
+
 Terraform manages, per Astro environment:
 
+- `data-platform-jobs-launcher-<env>`, the launcher function. Airflow passes
+  it an image sha, a command, non-credential environment variables and a
+  `startedBy` key, and nothing else. It copies Terraform's own task definition
+  revision with that image (reusing an earlier copy for the same image), and
+  starts the task on its own cluster in the private subnets with its own
+  environment's security group. The code is `lambdas/vpc_ecs_launcher/`, with
+  tests (`python -m unittest discover -s lambdas/vpc_ecs_launcher`, needs
+  boto3).
 - `airflow-ecs-launcher-<env>`, which the deployment's workload identity
-  assumes through the shared trust and ExternalId. It can run and stop tasks
-  of its own family on its own cluster, register task definition revisions (the DAG
-  pins the image per run that way; the operator refuses to copy a revision
-  that is not its own environment's), pass only the execution role, and read
-  the job logs.
+  assumes through the shared trust and ExternalId. It can invoke only its own
+  launcher function, then describe, list and stop that cluster's tasks and
+  read the job logs. It cannot run tasks, register task definitions or pass
+  roles.
 - `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
   can pull the image, write logs, and read that environment's two secrets.
   There is no task role, because the container calls no AWS API.
@@ -177,6 +190,9 @@ Terraform manages, per Astro environment:
   `/ecs/data-platform-jobs-<env>`, and the secrets
   `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
 - one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any sha may still be an environment's pin.
+
+A bad pinned revision is never carried forward: the launcher always starts
+from Terraform's revision, so a fix applied here reaches the next run.
 
 The `vpc_ecs_jobs` output has what each Astro deployment's `vpc_ecs_config`
 Variable needs.
@@ -188,6 +204,7 @@ Stays outside Terraform:
   password as the matching Astro connection.
 - the cluster, the task security group and its ingress to the election
   database: omni, `packages/gp-api/deploy/components/data-platform-jobs.ts`.
+  The launcher looks up the security group by name, so omni applies first.
 - the role CI pushes the image with: ops, `github-actions-data-platform-ecr-push`.
 
 ### gp-api Postgres CDC (Lakeflow Connect)

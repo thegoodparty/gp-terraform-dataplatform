@@ -62,6 +62,11 @@ mock_provider "databricks" {
 }
 
 mock_provider "aws" {
+  mock_data "aws_security_group" {
+    defaults = {
+      id = "sg-0000000000jobs"
+    }
+  }
   mock_data "aws_caller_identity" {
     defaults = {
       account_id = "123456789012"
@@ -75,6 +80,8 @@ mock_provider "aws" {
 }
 
 mock_provider "astro" {}
+
+mock_provider "archive" {}
 
 
 # Fixed so the membership test can compare ids at plan time.
@@ -188,6 +195,45 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = aws_lambda_function.vpc_ecs_launcher["dev"]
+  override_during = plan
+  values          = { arn = "arn:aws:lambda:us-west-2:123456789012:function:data-platform-jobs-launcher-dev" }
+}
+override_resource {
+  target          = aws_ecs_task_definition.data_platform_jobs["dev"]
+  override_during = plan
+  values          = { arn = "arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-dev:3" }
+}
+override_resource {
+  target          = aws_cloudwatch_log_group.vpc_ecs_launcher["dev"]
+  override_during = plan
+  values          = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/aws/lambda/data-platform-jobs-launcher-dev" }
+}
+override_data {
+  target = data.aws_security_group.data_platform_jobs["dev"]
+  values = { id = "sg-jobs-dev" }
+}
+override_resource {
+  target          = aws_lambda_function.vpc_ecs_launcher["prod"]
+  override_during = plan
+  values          = { arn = "arn:aws:lambda:us-west-2:123456789012:function:data-platform-jobs-launcher-prod" }
+}
+override_resource {
+  target          = aws_ecs_task_definition.data_platform_jobs["prod"]
+  override_during = plan
+  values          = { arn = "arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-prod:3" }
+}
+override_resource {
+  target          = aws_cloudwatch_log_group.vpc_ecs_launcher["prod"]
+  override_during = plan
+  values          = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/aws/lambda/data-platform-jobs-launcher-prod" }
+}
+override_data {
+  target = data.aws_security_group.data_platform_jobs["prod"]
+  values = { id = "sg-jobs-prod" }
+}
+
 variables {
   databricks_account_id           = "00000000-0000-0000-0000-000000000000"
   workspace_id                    = "0000000000000000"
@@ -239,58 +285,6 @@ run "each_launcher_trusts_only_its_own_astro_deployment" {
       jsondecode(aws_iam_role.airflow_ecs_launcher[env].assume_role_policy).Statement[0].Condition.StringEquals["sts:ExternalId"] == var.astro_workload_external_ids[env]
     ])
     error_message = "A launcher role must require its environment's ExternalId."
-  }
-}
-
-run "launcher_passes_only_the_execution_role" {
-  command = plan
-
-  # The scoping asserts below hold vacuously if the action they look for is
-  # renamed or wildcarded away, so pin that each guarded action is there once,
-  # and that no action anywhere is a wildcard.
-  assert {
-    condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        for action in ["iam:PassRole", "ecs:RunTask"] :
-        length([
-          for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s
-          if contains(flatten([s.Action]), action)
-        ]) == 1
-      ])
-    ])
-    error_message = "iam:PassRole and ecs:RunTask must each appear in exactly one launcher statement."
-  }
-
-  assert {
-    condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
-        alltrue([for a in flatten([s.Action]) : !strcontains(a, "*")])
-      ])
-    ])
-    error_message = "No launcher action may be a wildcard."
-  }
-
-  assert {
-    condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
-        s.Resource == "arn:aws:iam::123456789012:role/data-platform-jobs-execution-${env}"
-        if contains(flatten([s.Action]), "iam:PassRole")
-      ])
-    ])
-    error_message = "iam:PassRole must name only this environment's execution role."
-  }
-
-  assert {
-    condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement :
-        s.Condition.ArnEquals["ecs:cluster"] == "arn:aws:ecs:us-west-2:123456789012:cluster/data-platform-jobs-${env}"
-        if contains(flatten([s.Action]), "ecs:RunTask")
-      ])
-    ])
-    error_message = "RunTask must be confined to this environment's cluster."
   }
 }
 
@@ -399,21 +393,97 @@ run "image_cleanup_never_expires_a_pin" {
   }
 }
 
-run "a_launcher_cannot_change_what_a_revision_runs_as" {
+run "astro_cannot_place_tasks_itself" {
   command = plan
 
-  # RegisterTaskDefinition cannot be confined to a family, so what keeps a
-  # launcher's revision from running with another environment's identity is
-  # PassRole: a revision naming any other execution role fails to register.
+  # IAM cannot condition RunTask on subnets or security groups, so the only
+  # way to keep dev off prod's network is for Astro to hold no task-starting
+  # or task-definition rights at all.
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : alltrue([
+          for a in flatten([s.Action]) :
+          !contains(["ecs:RunTask", "ecs:StartTask", "ecs:RegisterTaskDefinition", "iam:PassRole"], a) && !strcontains(a, "*")
+        ])
+      ])
+    ])
+    error_message = "Astro's role must not run or start tasks, register task definitions, pass roles, or use wildcard actions."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : (
+        [
+          for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s.Resource
+          if contains(flatten([s.Action]), "lambda:InvokeFunction")
+        ] == ["arn:aws:lambda:us-west-2:123456789012:function:data-platform-jobs-launcher-${env}"]
+      )
+    ])
+    error_message = "Each Astro role may invoke only its own environment's launcher."
+  }
+}
+
+run "each_launcher_places_tasks_on_its_own_network" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] :
+      aws_lambda_function.vpc_ecs_launcher[env].environment[0].variables.CLUSTER == "data-platform-jobs-${env}"
+      && aws_lambda_function.vpc_ecs_launcher[env].environment[0].variables.SECURITY_GROUP == "sg-jobs-${env}"
+      && aws_lambda_function.vpc_ecs_launcher[env].environment[0].variables.BASE_TASK_DEFINITION == "arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-${env}:3"
+    ])
+    error_message = "A launcher must use its own environment's cluster, security group and Terraform-managed base revision."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] :
+      data.aws_security_group.data_platform_jobs[env].name == "data-platform-jobs-${env}"
+    ])
+    error_message = "A launcher must look up its own environment's jobs security group."
+  }
+}
+
+run "each_launcher_function_is_confined_to_its_environment" {
+  command = plan
+
   assert {
     condition = alltrue([
       for env in ["dev", "prod"] :
       length([
-        for s in jsondecode(aws_iam_role_policy.airflow_ecs_launcher[env].policy).Statement : s
+        for s in jsondecode(aws_iam_role_policy.vpc_ecs_launcher_function[env].policy).Statement : s
         if contains(flatten([s.Action]), "iam:PassRole")
         && flatten([s.Resource]) == ["arn:aws:iam::123456789012:role/data-platform-jobs-execution-${env}"]
       ]) == 1
     ])
-    error_message = "PassRole must name only this environment's execution role, or a launcher could register a revision that runs as the other environment."
+    error_message = "A launcher function may pass only its own environment's execution role."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.vpc_ecs_launcher_function[env].policy).Statement :
+        s.Condition.ArnEquals["ecs:cluster"] == "arn:aws:ecs:us-west-2:123456789012:cluster/data-platform-jobs-${env}"
+        && s.Resource == "arn:aws:ecs:us-west-2:123456789012:task-definition/data-platform-jobs-${env}:*"
+        if contains(flatten([s.Action]), "ecs:RunTask")
+      ])
+      && length([
+        for s in jsondecode(aws_iam_role_policy.vpc_ecs_launcher_function[env].policy).Statement : s
+        if contains(flatten([s.Action]), "ecs:RunTask")
+      ]) == 1
+    ])
+    error_message = "A launcher function may run only its own family, on its own cluster, in exactly one statement."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : alltrue([
+        for s in jsondecode(aws_iam_role_policy.vpc_ecs_launcher_function[env].policy).Statement :
+        alltrue([for a in flatten([s.Action]) : !strcontains(a, "*")])
+      ])
+    ])
+    error_message = "No launcher-function action may be a wildcard."
   }
 }
