@@ -26,11 +26,13 @@ resource "databricks_grant" "ddhq_gdrive_connection_github_action" {
 locals {
   ddhq_gdrive_folder_url = "https://drive.google.com/drive/folders/1vz1o0JYF-ZikQlj650Cxiz8x9Ka4qIiX"
 
-  # Only the dated delivery files. The filter is load-bearing: the folder also
-  # holds spreadsheets and the one-off master backfill, and the connector reads
-  # anything unfiltered as CSV.
+  # The dated delivery files, and the one-off master backfill that dbt merges
+  # under them: master drops canceled races, which the daily files still carry.
+  # The filters are load-bearing: the folder also holds spreadsheets, and the
+  # connector reads anything unfiltered as CSV.
   ddhq_gdrive_tables = {
-    election_results = "goodparty_ddhq_[0-2][0-9][0-9][0-9][0-1][0-9][0-3][0-9].csv"
+    election_results        = "goodparty_ddhq_[0-2][0-9][0-9][0-9][0-1][0-9][0-3][0-9].csv"
+    election_results_master = "goodparty_ddhq_master.csv"
   }
 }
 
