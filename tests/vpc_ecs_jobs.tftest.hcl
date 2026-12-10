@@ -62,6 +62,11 @@ mock_provider "databricks" {
 }
 
 mock_provider "aws" {
+  mock_data "aws_secretsmanager_secret" {
+    defaults = {
+      arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:GP_API_MOCK-AbCdEf"
+    }
+  }
   mock_data "aws_security_group" {
     defaults = {
       id = "sg-0000000000jobs"
@@ -156,13 +161,12 @@ override_resource {
   override_during = plan
   values          = { arn = "arn:aws:iam::123456789012:role/data-platform-jobs-execution-prod", id = "data-platform-jobs-execution-prod" }
 }
-override_resource {
-  target          = aws_secretsmanager_secret.data_platform_jobs["dev/election-api-db"]
-  override_during = plan
-  values          = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:data-platform-jobs/dev/election-api-db-AbCdEf" }
+override_data {
+  target = data.aws_secretsmanager_secret.gp_api["dev"]
+  values = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:GP_API_DEV-AbCdEf" }
 }
 override_resource {
-  target          = aws_secretsmanager_secret.data_platform_jobs["dev/databricks"]
+  target          = aws_secretsmanager_secret.data_platform_jobs["dev"]
   override_during = plan
   values          = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:data-platform-jobs/dev/databricks-AbCdEf" }
 }
@@ -171,13 +175,12 @@ override_resource {
   override_during = plan
   values          = { arn = "arn:aws:logs:us-west-2:123456789012:log-group:/ecs/data-platform-jobs-dev" }
 }
-override_resource {
-  target          = aws_secretsmanager_secret.data_platform_jobs["prod/election-api-db"]
-  override_during = plan
-  values          = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:data-platform-jobs/prod/election-api-db-AbCdEf" }
+override_data {
+  target = data.aws_secretsmanager_secret.gp_api["prod"]
+  values = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:GP_API_PROD-AbCdEf" }
 }
 override_resource {
-  target          = aws_secretsmanager_secret.data_platform_jobs["prod/databricks"]
+  target          = aws_secretsmanager_secret.data_platform_jobs["prod"]
   override_during = plan
   values          = { arn = "arn:aws:secretsmanager:us-west-2:123456789012:secret:data-platform-jobs/prod/databricks-AbCdEf" }
 }
@@ -312,15 +315,20 @@ run "execution_role_reads_only_its_own_secrets" {
     error_message = "No execution-role action may be a wildcard."
   }
 
+  # Its own environment's Databricks secret and its own GP_API_<ENV>, and
+  # nothing else: dev must not read GP_API_PROD.
   assert {
     condition = alltrue([
       for env in ["dev", "prod"] : alltrue([
         for s in jsondecode(aws_iam_role_policy.data_platform_jobs_execution[env].policy).Statement :
-        length(s.Resource) == 2 && alltrue([for r in s.Resource : strcontains(r, ":secret:data-platform-jobs/${env}/")])
+        toset(s.Resource) == toset([
+          "arn:aws:secretsmanager:us-west-2:123456789012:secret:data-platform-jobs/${env}/databricks-AbCdEf",
+          "arn:aws:secretsmanager:us-west-2:123456789012:secret:GP_API_${upper(env)}-AbCdEf",
+        ])
         if contains(flatten([s.Action]), "secretsmanager:GetSecretValue")
       ])
     ])
-    error_message = "The execution role must read exactly its own environment's two secrets."
+    error_message = "The execution role must read exactly its own Databricks secret and its own GP_API_<ENV>."
   }
 }
 
@@ -329,12 +337,18 @@ run "secrets_hold_no_value_in_state" {
 
   assert {
     condition = alltrue([
-      for env in ["dev", "prod"] : alltrue([
-        aws_secretsmanager_secret.data_platform_jobs["${env}/election-api-db"].name == "data-platform-jobs/${env}/election-api-db",
-        aws_secretsmanager_secret.data_platform_jobs["${env}/databricks"].name == "data-platform-jobs/${env}/databricks",
-      ])
+      for env in ["dev", "prod"] :
+      aws_secretsmanager_secret.data_platform_jobs[env].name == "data-platform-jobs/${env}/databricks"
     ])
-    error_message = "Each environment needs its two secrets, named as the task definition injects them."
+    error_message = "Each environment needs its Databricks connection secret."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] :
+      data.aws_secretsmanager_secret.gp_api[env].name == "GP_API_${upper(env)}"
+    ])
+    error_message = "The election database URL comes from that environment's own GP_API_<ENV>."
   }
 }
 
@@ -359,6 +373,18 @@ run "task_definition_injects_connections_and_runs_without_a_task_role" {
       )
     ])
     error_message = "The job container must receive both connections as AIRFLOW_CONN_* secrets."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in ["dev", "prod"] : (
+        one([
+          for s in jsondecode(aws_ecs_task_definition.data_platform_jobs[env].container_definitions)[0].secrets : s.valueFrom
+          if s.name == "AIRFLOW_CONN_ELECTION_API_DB"
+        ]) == "arn:aws:secretsmanager:us-west-2:123456789012:secret:GP_API_${upper(env)}-AbCdEf:ELECTION_DATABASE_URL::"
+      )
+    ])
+    error_message = "AIRFLOW_CONN_ELECTION_API_DB must be the ELECTION_DATABASE_URL key of that environment's GP_API_<ENV>."
   }
 
   assert {

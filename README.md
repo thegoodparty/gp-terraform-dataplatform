@@ -185,11 +185,15 @@ Terraform manages, per Astro environment:
   read the job logs. It cannot run tasks, register task definitions or pass
   roles.
 - `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
-  can pull the image, write logs, and read that environment's two secrets.
-  There is no task role, because the container calls no AWS API.
+  can pull the image, write logs, and read two secrets: our
+  `data-platform-jobs/<env>/databricks`, and gp-api's `GP_API_<ENV>`, for its
+  `ELECTION_DATABASE_URL` key. IAM cannot scope a read below one secret, so
+  this role can read every key of its own environment's `GP_API_<ENV>`. The
+  task itself gets only that one key. There is no task role, because the
+  container calls no AWS API.
 - the task definition family `data-platform-jobs-<env>`, the log group
-  `/ecs/data-platform-jobs-<env>`, and the secrets
-  `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
+  `/ecs/data-platform-jobs-<env>`, and the secret
+  `data-platform-jobs/<env>/databricks`.
 - one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any digest may still be what an environment's deployed DAG asks for.
 
 A bad pinned revision is never carried forward: the launcher always starts
@@ -200,9 +204,12 @@ Variable needs.
 
 Stays outside Terraform:
 
-- the secret values. Each holds an Airflow connection as JSON, put in by hand
-  (`aws secretsmanager put-secret-value`), with the same host, login and
-  password as the matching Astro connection.
+- the Databricks secret's value. It holds an Airflow connection as JSON, put
+  in by hand (`aws secretsmanager put-secret-value`), with the same host,
+  login, password and `http_path` as the matching Astro connection.
+- the election database credential. It lives only in gp-api's `GP_API_<ENV>`,
+  as `ELECTION_DATABASE_URL`, a `postgresql://` URL. Airflow reads a URL as
+  a connection, so rotating it there reaches the next job run.
 - the cluster, the task security group and its ingress to the election
   database: omni, `packages/gp-api/deploy/components/data-platform-jobs.ts`.
   The launcher looks up the security group by name, so omni applies first.
