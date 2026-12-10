@@ -196,9 +196,10 @@ resource "databricks_pipeline" "ddhq_gsheet" {
               url         = local.ddhq_gsheet_url
 
               file_ingestion_options {
-                format                = "EXCEL"
-                infer_column_types    = false
-                schema_evolution_mode = "ADD_NEW_COLUMNS"
+                format             = "EXCEL"
+                infer_column_types = false
+                # The only mode the connector accepts for EXCEL.
+                schema_evolution_mode = "NONE"
                 rescued_data_column   = "_rescued_data"
                 format_options = {
                   headerRows  = "1"
@@ -258,7 +259,8 @@ resource "databricks_job" "ddhq_gsheet" {
   schedule {
     quartz_cron_expression = "0 0 11,23 * * ?"
     timezone_id            = "UTC"
-    pause_status           = "UNPAUSED"
+    # Paused while the URL is a copy, which never receives DDHQ's edits.
+    pause_status = "PAUSED"
   }
 
   email_notifications {
