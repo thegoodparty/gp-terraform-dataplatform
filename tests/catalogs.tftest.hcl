@@ -138,16 +138,6 @@ override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 
-# Fixed so the run_as test can compare ids at plan time.
-override_resource {
-  target          = databricks_service_principal.ml_promoter
-  override_during = plan
-  values = {
-    id             = "6666666666"
-    application_id = "00000000-0000-0000-0000-00000000bbbb"
-  }
-}
-
 variables {
   databricks_account_id           = "00000000-0000-0000-0000-000000000000"
   workspace_id                    = "0000000000000000"
@@ -523,20 +513,14 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
 }
 
 
-# The promote job runs as one principal, and the group that used to register models
-# keeps no rights to do it. A model's owner is what controls its versions, so leaving
-# CREATE_MODEL here would put the people path back whatever the owners are.
-run "model_promotion_runs_as_one_principal_and_takes_away_the_people_path" {
+# The dbt build promotes the scored models, so the group that used to register them
+# must not keep the rights to do it: an owner is what controls a model's versions.
+run "the_dbt_build_promotes_and_ml_users_loses_model_rights" {
   command = plan
 
   assert {
-    condition     = databricks_job.promote_models.run_as[0].service_principal_name == databricks_service_principal.ml_promoter.application_id
-    error_message = "The promote job runs as sp_ml_promoter, never as the person who starts it."
-  }
-
-  assert {
     condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
-    error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; ownership is what controls a model."
+    error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; an owner controls a model."
   }
 }
 

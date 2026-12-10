@@ -261,8 +261,8 @@ resource "databricks_grants" "mart_schemas" {
   ]
 }
 
-# USE_SCHEMA only. People no longer register models here: a model's owner is what
-# controls its versions, and the 12 the scorers load belong to transformer.
+# The dbt build promotes the scored models as dbt_cloud, which is a transformer
+# member and owns the 12, so the people path through this group closes.
 resource "databricks_grant" "model_predictions_ml_users" {
   schema = databricks_schema.model_predictions.id
 
@@ -272,16 +272,13 @@ resource "databricks_grant" "model_predictions_ml_users" {
   ]
 }
 
-# Ownership carries versions and aliases, not creating a model the stack does not
-# own yet, which a new manifest entry needs. transformer already holds USE_CATALOG,
-# USE_SCHEMA and SELECT across prod, so only this is missing. Singular, so no other
-# holder's grant on the schema is revoked.
+# The build creates a model a manifest names before it owns one, which needs
+# CREATE_MODEL. transformer already holds USE_CATALOG, USE_SCHEMA and SELECT across
+# prod. Singular, so no other holder's grant on the schema is revoked.
 resource "databricks_grant" "model_predictions_transformer_create_model" {
   schema     = databricks_schema.model_predictions.id
   principal  = databricks_group.role_transformer.display_name
   privileges = ["CREATE_MODEL"]
-
-  depends_on = [databricks_group_member.ml_promoter_in_transformer]
 }
 
 # Singular grant won't clobber grants set outside Terraform.
@@ -314,8 +311,6 @@ resource "databricks_grant" "sandbox_transformer" {
   schema     = "${databricks_catalog.main.name}.sandbox"
   principal  = databricks_group.role_transformer.display_name
   privileges = ["EXECUTE"]
-
-  depends_on = [databricks_group_member.ml_promoter_in_transformer]
 }
 
 # Zapier exports schema permissions

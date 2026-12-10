@@ -145,10 +145,6 @@ override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 
-override_resource {
-  target = databricks_job.promote_models
-}
-
 # Fixed so the policy assertions can compare ARNs at plan time.
 override_resource {
   target          = aws_iam_role.data_platform_jobs_execution["dev"]
