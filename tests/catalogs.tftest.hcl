@@ -413,6 +413,10 @@ run "the_hubspot_pipeline_runs_as_its_loader" {
 run "gp_api_cdc_has_no_pipeline_until_an_env_is_connected" {
   command = plan
 
+  variables {
+    gp_api_cdc_connected_envs = []
+  }
+
   assert {
     condition     = length(databricks_pipeline.gp_api_cdc) == 0
     error_message = "A continuous pipeline starts on creation, so none exists until its slot does."

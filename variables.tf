@@ -86,7 +86,7 @@ variable "gp_api_cdc_connected_envs" {
     add an env only after its slot exists.
   EOT
   type        = list(string)
-  default     = []
+  default     = ["dev"]
 
   validation {
     condition     = alltrue([for env in var.gp_api_cdc_connected_envs : contains(["dev", "prod"], env)])
