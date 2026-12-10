@@ -42,9 +42,9 @@ jobs:
 
           1. **Merge** this PR to `main`
           2. **Review** the plan in the workflow run triggered by the merge
-          3. **Deploy** via Actions → Deploy → Run workflow → uncheck "Dry run"
+          3. **Approve** the `production` deployment when it asks
 
-          Or via CLI after merge: `gh workflow run deploy.yaml -f dry_run=false`
+          A merge with no changes does not request approval.
           EOF
 
       - name: Comment on PR
