@@ -120,7 +120,7 @@ variable "gp_api_federation_envs" {
     catalog.
   EOT
   type        = list(string)
-  default     = ["dev"]
+  default     = ["dev", "prod"]
 
   validation {
     condition     = alltrue([for env in var.gp_api_federation_envs : contains(["dev", "prod"], env)])
