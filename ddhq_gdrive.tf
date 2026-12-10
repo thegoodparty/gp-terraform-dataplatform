@@ -67,8 +67,12 @@ resource "databricks_pipeline" "ddhq_gdrive" {
                 infer_column_types    = false
                 schema_evolution_mode = "ADD_NEW_COLUMNS"
                 rescued_data_column   = "_rescued_data"
+                # DDHQ quotes the RFC way, doubling a quote inside a field. The
+                # reader's default escape is a backslash, which splits those
+                # rows across the wrong columns.
                 format_options = {
                   header = "true"
+                  escape = "\""
                 }
 
                 file_filters {
