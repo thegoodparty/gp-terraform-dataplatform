@@ -15,24 +15,18 @@
 # environment instead gets a launcher function that holds its own cluster,
 # network placement and base revision, and Astro may invoke only its own.
 #
-# The two secrets per environment hold Airflow connections as JSON and are
-# filled by hand, so no credential passes through state.
+# The election database's URL is read from gp-api's own secret, GP_API_<ENV>
+# (key ELECTION_DATABASE_URL), so there is one copy to rotate. Airflow accepts
+# a connection as a URL. The Databricks connection is the data team's own
+# service principal, an Airflow connection as JSON in our own secret, filled
+# by hand. No credential passes through state.
 # =============================================================================
 
 locals {
   data_platform_jobs = "data-platform-jobs"
 
-  data_platform_jobs_secrets = {
-    for pair in setproduct(keys(local.astro_workload_identities), ["election-api-db", "databricks"]) :
-    "${pair[0]}/${pair[1]}" => { env = pair[0], name = pair[1] }
-  }
-
-  # Injected as the env vars airflow.sdk reads, so the steps' existing
-  # get_connection calls resolve with no Airflow server.
-  data_platform_jobs_connection_env = {
-    "election-api-db" = "AIRFLOW_CONN_ELECTION_API_DB"
-    "databricks"      = "AIRFLOW_CONN_DATABRICKS"
-  }
+  # The key in GP_API_<ENV> holding the election database's postgresql:// URL.
+  gp_api_election_db_key = "ELECTION_DATABASE_URL"
 
   # gp-master-api VPC and its private subnets (omni, gp-api deploy vpc.ts).
   data_platform_jobs_vpc_id  = "vpc-0763fa52c32ebcf6a"
@@ -88,11 +82,19 @@ resource "aws_cloudwatch_log_group" "data_platform_jobs" {
 }
 
 resource "aws_secretsmanager_secret" "data_platform_jobs" {
-  for_each = local.data_platform_jobs_secrets
+  for_each = local.astro_workload_identities
 
-  name        = "${local.data_platform_jobs}/${each.key}"
-  description = "Airflow connection JSON (${each.value.name}) for the ${each.value.env} in-VPC jobs. Value set by hand."
-  tags        = { Project = local.data_platform_jobs, Environment = each.value.env }
+  name        = "${local.data_platform_jobs}/${each.key}/databricks"
+  description = "Airflow connection JSON (databricks) for the ${each.key} in-VPC jobs. Value set by hand."
+  tags        = { Project = local.data_platform_jobs, Environment = each.key }
+}
+
+# gp-api's own secret (omni, gp-api deploy). Read for one key only, but IAM
+# cannot scope GetSecretValue below the secret, so the execution role can read
+# the whole of its own environment's GP_API_<ENV>.
+data "aws_secretsmanager_secret" "gp_api" {
+  for_each = local.astro_workload_identities
+  name     = "GP_API_${upper(each.key)}"
 }
 
 # -----------------------------------------------------------------------------
@@ -151,8 +153,8 @@ resource "aws_iam_role_policy" "data_platform_jobs_execution" {
         Effect = "Allow"
         Action = "secretsmanager:GetSecretValue"
         Resource = [
-          for k, s in local.data_platform_jobs_secrets :
-          aws_secretsmanager_secret.data_platform_jobs[k].arn if s.env == each.key
+          aws_secretsmanager_secret.data_platform_jobs[each.key].arn,
+          data.aws_secretsmanager_secret.gp_api[each.key].arn,
         ]
       },
     ]
@@ -187,11 +189,17 @@ resource "aws_ecs_task_definition" "data_platform_jobs" {
     name      = "job"
     image     = "${aws_ecr_repository.data_platform_jobs.repository_url}:bootstrap"
     essential = true
+    # Injected as the env vars airflow.sdk reads, so the steps' existing
+    # get_connection calls resolve with no Airflow server.
     secrets = [
-      for k, s in local.data_platform_jobs_secrets : {
-        name      = local.data_platform_jobs_connection_env[s.name]
-        valueFrom = aws_secretsmanager_secret.data_platform_jobs[k].arn
-      } if s.env == each.key
+      {
+        name      = "AIRFLOW_CONN_ELECTION_API_DB"
+        valueFrom = "${data.aws_secretsmanager_secret.gp_api[each.key].arn}:${local.gp_api_election_db_key}::"
+      },
+      {
+        name      = "AIRFLOW_CONN_DATABRICKS"
+        valueFrom = aws_secretsmanager_secret.data_platform_jobs[each.key].arn
+      },
     ]
     environment = [
       { name = "AIRFLOW_VAR_DATABRICKS_CONN_ID", value = "databricks" },
@@ -372,4 +380,15 @@ resource "aws_iam_role_policy" "airflow_ecs_launcher" {
       },
     ]
   })
+}
+
+# The Databricks secret is now keyed by environment alone; keep the same secret.
+moved {
+  from = aws_secretsmanager_secret.data_platform_jobs["dev/databricks"]
+  to   = aws_secretsmanager_secret.data_platform_jobs["dev"]
+}
+
+moved {
+  from = aws_secretsmanager_secret.data_platform_jobs["prod/databricks"]
+  to   = aws_secretsmanager_secret.data_platform_jobs["prod"]
 }

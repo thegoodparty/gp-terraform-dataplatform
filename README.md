@@ -81,7 +81,8 @@ or reloading a source takes elevation. Adding a source is an entry in `local.raw
 loader's OAuth secret is minted by hand in the account console, never in
 Terraform. `amplitude` and `hubspot` are the first two, and their Lakeflow pipelines
 and the jobs that start them (`hubspot_lakeflow.tf`, `amplitude.tf`) run as
-`sp_hubspot_loader` and `sp_amplitude_loader`, and belong to `github-action`. Sources not yet moved
+`sp_hubspot_loader` and `sp_amplitude_loader`, and belong to `github-action`. gp-api is two
+sources, `gp_api_dev` and `gp_api`, one per environment. Sources not yet moved
 still load as `ingestor`, which holds `CREATE_SCHEMA` on raw.
 
 The metastore's grants are authoritative (`permissions.tf`). Attaching a new
@@ -184,11 +185,15 @@ Terraform manages, per Astro environment:
   read the job logs. It cannot run tasks, register task definitions or pass
   roles.
 - `data-platform-jobs-execution-<env>`, which ECS uses to start the task. It
-  can pull the image, write logs, and read that environment's two secrets.
-  There is no task role, because the container calls no AWS API.
+  can pull the image, write logs, and read two secrets: our
+  `data-platform-jobs/<env>/databricks`, and gp-api's `GP_API_<ENV>`, for its
+  `ELECTION_DATABASE_URL` key. IAM cannot scope a read below one secret, so
+  this role can read every key of its own environment's `GP_API_<ENV>`. The
+  task itself gets only that one key. There is no task role, because the
+  container calls no AWS API.
 - the task definition family `data-platform-jobs-<env>`, the log group
-  `/ecs/data-platform-jobs-<env>`, and the secrets
-  `data-platform-jobs/<env>/election-api-db` and `.../databricks`.
+  `/ecs/data-platform-jobs-<env>`, and the secret
+  `data-platform-jobs/<env>/databricks`.
 - one ECR repository, `data-platform-jobs`, with immutable tags. Only untagged images expire (after a week). Tagged images are kept, because any digest may still be what an environment's deployed DAG asks for.
 
 A bad pinned revision is never carried forward: the launcher always starts
@@ -199,9 +204,12 @@ Variable needs.
 
 Stays outside Terraform:
 
-- the secret values. Each holds an Airflow connection as JSON, put in by hand
-  (`aws secretsmanager put-secret-value`), with the same host, login and
-  password as the matching Astro connection.
+- the Databricks secret's value. It holds an Airflow connection as JSON, put
+  in by hand (`aws secretsmanager put-secret-value`), with the same host,
+  login, password and `http_path` as the matching Astro connection.
+- the election database credential. It lives only in gp-api's `GP_API_<ENV>`,
+  as `ELECTION_DATABASE_URL`, a `postgresql://` URL. Airflow reads a URL as
+  a connection, so rotating it there reaches the next job run.
 - the cluster, the task security group and its ingress to the election
   database: omni, `packages/gp-api/deploy/components/data-platform-jobs.ts`.
   The launcher looks up the security group by name, so omni applies first.
@@ -220,15 +228,19 @@ script) lives in omni, under `packages/gp-api/deploy/`.
 | dev  | `gp-api-dev-cdc`  | `raw.gp_api_dev`   |
 | prod | `gp-api-prod-cdc` | `raw.gp_api`       |
 
-The pipeline runs as `ingestor`. Who reads the tables comes from raw's own
-grants (`pii_viewer`, `transformer` and `dbt_cloud` read), so this file adds no
-readers group. The tables hold users' personal data. Timestamps without time
-zone and enums arrive as strings.
+Each environment is its own raw source in `raw_sources.tf`. Terraform makes the
+schema, owned by `gp_api_dev_ingestor` or `gp_api_ingestor`, and the pipeline
+runs as that source's loader, `sp_gp_api_dev_loader` or `sp_gp_api_loader`. A
+leaked dev credential therefore cannot write prod, or any other raw source. Who
+reads the tables comes from raw's own grants (`pii_viewer`, `transformer` and
+`dbt_cloud` read), so this file adds no readers group. The tables hold users'
+personal data. Timestamps without time zone and enums arrive as strings.
 
 Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
-env, `USE_CONNECTION` on the connection for `ingestor` and `github-action`,
-`READ` on the scope for `ingestor`, and the pipeline. Failure emails go to the
-data engineering alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
+env, `USE_CONNECTION` on the connection for the env's loader and
+`github-action`, `READ` on the scope for the loader, and the pipeline. The
+loaders need no OAuth secret, because a pipeline needs none. Failure emails go
+to the data engineering alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
 
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
@@ -247,13 +259,6 @@ in Postgres:
     with "PKIX path building failed".
   - owned by `github-action`
 - the `databricks_lakeflow` replication slot (omni's `create-gp-api-cdc-slot.sh`)
-- the `raw.gp_api_dev` and `raw.gp_api` schemas, which whoever sets up the
-  source creates and hands to `ingestor`:
-
-  ```sql
-  CREATE SCHEMA IF NOT EXISTS raw.gp_api_dev;
-  ALTER SCHEMA raw.gp_api_dev OWNER TO `ingestor`;
-  ```
 
 Order, per env, dev first:
 
@@ -263,8 +268,7 @@ Order, per env, dev first:
 2. **Connection**: a Databricks admin creates `gp_api_cdc_<env>` in Catalog
    Explorer with the settings above, skips the wizard's pipeline and catalog
    steps, and sets the owner to `github-action`.
-3. **Schema**: create the raw schema and hand it to `ingestor` (above).
-4. In one sitting, run omni's slot script, then merge a PR here adding the env
+3. In one sitting, run omni's slot script, then merge a PR here adding the env
    to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
 
 **Secret columns.** The publication and the Aurora role carry every column.
