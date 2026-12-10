@@ -261,16 +261,24 @@ resource "databricks_grants" "mart_schemas" {
   ]
 }
 
-# Singular grant won't clobber grants set outside Terraform
+# The dbt build promotes the scored models as dbt_cloud, which is a transformer
+# member and owns the 12, so the people path through this group closes.
 resource "databricks_grant" "model_predictions_ml_users" {
   schema = databricks_schema.model_predictions.id
 
   principal = data.databricks_group.ml_users.display_name
   privileges = [
     "USE_SCHEMA",
-    "CREATE_MODEL",
-    "CREATE_MODEL_VERSION"
   ]
+}
+
+# The build creates a model a manifest names before it owns one, which needs
+# CREATE_MODEL. transformer already holds USE_CATALOG, USE_SCHEMA and SELECT across
+# prod. Singular, so no other holder's grant on the schema is revoked.
+resource "databricks_grant" "model_predictions_transformer_create_model" {
+  schema     = databricks_schema.model_predictions.id
+  principal  = databricks_group.role_transformer.display_name
+  privileges = ["CREATE_MODEL"]
 }
 
 # Singular grant won't clobber grants set outside Terraform.
@@ -295,6 +303,14 @@ resource "databricks_grant" "sandbox_ml_users" {
 
   principal  = data.databricks_group.ml_users.display_name
   privileges = ["ALL_PRIVILEGES"]
+}
+
+# Copying a version out of a source model needs EXECUTE on it, the privilege a model
+# takes instead of SELECT. Schema level, so a new research model needs no change here.
+resource "databricks_grant" "sandbox_transformer" {
+  schema     = "${databricks_catalog.main.name}.sandbox"
+  principal  = databricks_group.role_transformer.display_name
+  privileges = ["EXECUTE"]
 }
 
 # Zapier exports schema permissions

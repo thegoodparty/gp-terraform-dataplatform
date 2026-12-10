@@ -38,8 +38,8 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      # Restores tfplan, terraform.tfvars and build/ (the launcher zip the plan
-      # hashed) to the paths the plan recorded.
+      # Restores tfplan and build/ (the launcher zip the plan hashed) to the paths
+      # the plan recorded.
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
         with:

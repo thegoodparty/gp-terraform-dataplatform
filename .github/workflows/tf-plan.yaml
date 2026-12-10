@@ -129,13 +129,21 @@ jobs:
           DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
           DATABRICKS_AUTH_TYPE: github-oidc
           DATABRICKS_TOKEN_AUDIENCE: https://github.com/thegoodparty
-        run: terraform plan -lock-timeout=5m -out=tfplan
+        # Every run of this workflow is world-readable, and the plan diff carries the
+        # creator of each imported resource. Stderr joins the pipe so a diagnostic is
+        # filtered too.
+        run: |
+          set -o pipefail
+          terraform plan -lock-timeout=5m -out=tfplan 2>&1 \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g'
 
       - name: Analyze Plan
         id: analyze
         run: |
           terraform show -json tfplan > tfplan.json
-          terraform show -no-color tfplan > tfplan.txt
+          # The summary is the PR comment, so it gets the same filter as the log.
+          terraform show -no-color tfplan \
+            | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<redacted-email>/g' > tfplan.txt
 
           ADDS=$(jq '[.resource_changes[]? | select(.change.actions | contains(["create"])) | select(.change.actions | contains(["delete"]) | not)] | length' tfplan.json)
           CHANGES=$(jq '[.resource_changes[]? | select(.change.actions | contains(["update"]))] | length' tfplan.json)
@@ -236,18 +244,23 @@ jobs:
 
           cat plan_summary.md >> $GITHUB_STEP_SUMMARY
 
-      # build/ holds files terraform plan wrote that apply reads, such as the
-      # launcher function's zip (vpc_ecs_jobs.tf). Apply runs on a fresh
-      # runner, so the plan's own copy has to travel with it: a rebuilt zip
-      # would not match the hash the plan recorded.
+      # The comment job on pull requests reads only the summary, which is filtered.
+      - name: Upload Plan Summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: plan-summary
+          path: plan_summary.md
+          retention-days: 7
+
+      # A saved plan embeds every variable, so only deploy runs upload one. build/
+      # travels with it because apply checks a zip the plan hashed, not a rebuilt one.
       - name: Upload Plan Artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: tfplan
           path: |
             tfplan
-            terraform.tfvars
-            plan_summary.md
             build/
           if-no-files-found: error
           retention-days: 7

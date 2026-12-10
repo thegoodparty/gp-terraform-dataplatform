@@ -158,8 +158,6 @@ override_resource {
   }
 }
 
-
-
 variables {
   databricks_account_id           = "00000000-0000-0000-0000-000000000000"
   workspace_id                    = "0000000000000000"
@@ -559,6 +557,18 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
   }
 }
 
+
+# The dbt build promotes the scored models, so the group that used to register them
+# must not keep the rights to do it: an owner is what controls a model's versions.
+run "the_dbt_build_promotes_and_ml_users_loses_model_rights" {
+  command = plan
+
+  assert {
+    condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
+    error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; an owner controls a model."
+  }
+}
+
 run "the_ddhq_pipeline_runs_as_its_loader" {
   command = plan
 
@@ -604,6 +614,7 @@ run "the_ddhq_sheet_is_fully_refreshed_as_its_loader" {
   assert {
     condition     = databricks_job.ddhq_gdrive.task[0].pipeline_task[0].full_refresh == false
     error_message = "The CSV pipeline is incremental: each dated file is read once."
+
   }
 }
 
