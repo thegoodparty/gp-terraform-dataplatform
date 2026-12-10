@@ -613,3 +613,12 @@ run "the_ddhq_sheet_is_fully_refreshed_as_its_loader" {
 
   }
 }
+
+run "the_ddhq_sheet_uses_the_only_schema_mode_excel_accepts" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for o in databricks_pipeline.ddhq_gsheet.ingestion_definition[0].objects : o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].schema_evolution_mode == "NONE"])
+    error_message = "EXCEL ingestion rejects every schema evolution mode except NONE."
+  }
+}
