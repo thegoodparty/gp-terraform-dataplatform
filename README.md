@@ -339,7 +339,7 @@ Order. Steps 1 to 4 for both envs, then one Deploy:
    the owner to `github-action`.
 5. **Merge** this change, once both connections exist. A Deploy before then
    fails at the catalog step.
-6. **Deploy** (Actions → Deploy, uncheck "Dry run").
+6. **Deploy** (merge to `main`, then approve the `production` deployment).
 7. **Test** from a serverless SQL warehouse:
    `SELECT count(*) FROM gp_api_pg_dev.public.campaign`.
 
@@ -561,8 +561,8 @@ the fix belongs in the build order, not in a manual re-create.
 | Trigger | What happens |
 |---------|--------------|
 | **Pull Request** | Run plan, post results as PR comment |
-| **Merge to main** | Run plan again to confirm main is in a good state |
-| **Manual dispatch** | Run plan, then apply (if `dry_run` unchecked) |
+| **Merge to main** | Run plan, then apply once the `production` deployment is approved |
+| **Manual dispatch** | Same as a merge, for re-runs |
 
 Both dev and prod Airflow environments are defined in `locals.tf` and always deploy together.
 
@@ -583,17 +583,15 @@ Both dev and prod Airflow environments are defined in `locals.tf` and always dep
 ### Deploying Changes
 
 1. **Merge PR** to `main` after reviewing the plan in PR comments
-2. **Trigger apply** manually:
+2. **Review** the plan in the workflow run the merge triggers
+3. **Approve** the deployment. The apply waits on the `production`
+   environment, which requires review from the `gp-dataeng` team. A merge
+   whose plan has no changes skips this step.
 
-   **Via GitHub UI:**
-   - Go to **Actions** → **Deploy** → **Run workflow**
-   - Uncheck **"Dry run (plan only, no apply)"**
-   - Click **Run workflow**
-
-   **Via CLI:**
-   ```bash
-   gh workflow run deploy.yaml -f dry_run=false
-   ```
+To re-run without a merge, start the workflow from **Actions** → **Deploy** →
+**Run workflow**. This is useful when an apply fails partway and you need the
+same plan again. A push to `main` and a manual dispatch cannot run at the same
+time, because both use the `terraform-state` concurrency group.
 
 ### Local Development
 
@@ -607,15 +605,20 @@ terraform apply
 
 ### GitHub Actions Setup
 
-#### 1. Create the `production` Environment (optional)
+#### 1. Create the `production` Environment (required)
 
 1. Go to **Settings** > **Environments** > **New environment**
 2. Name it `production`
 3. Under **Deployment branches and tags**:
    - Select **Selected branches and tags**
    - Add branch: `main`
+4. Under **Deployment protection rules**, enable **Required reviewers** and
+   add a reviewer or team.
 
-> **Note:** If you have GitHub Team/Enterprise, you can enable **Required reviewers** under Deployment protection rules for an additional approval gate.
+`tf-apply.yaml` runs in this environment. The required reviewers are the
+approval gate for every apply: a merge to `main` plans, then waits for
+approval here before it changes anything. Without this rule, a merge applies
+immediately.
 
 #### 2. Add Secrets
 
@@ -645,8 +648,8 @@ is pinned to this repo: pull requests, `main`, and the `production` environment.
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
 | `on-pull-request.yaml` | Pull request | Plan + PR comment |
-| `deploy.yaml` | Push to main | Plan only (validate main) |
-| `deploy.yaml` | Manual dispatch | Plan + Apply (if `dry_run` unchecked) |
+| `deploy.yaml` | Push to main | Plan, then apply on `production` approval |
+| `deploy.yaml` | Manual dispatch | Plan, then apply on `production` approval |
 
 Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 
