@@ -24,6 +24,14 @@ locals {
     ballotready = {
       comment = "BallotReady's weekly S3 CSV exports, landed append-only by COPY INTO"
     }
+    # One source per gp-api environment, so a leaked dev credential cannot
+    # write prod. gp_api_cdc.tf loads both.
+    gp_api_dev = {
+      comment = "gp-api Postgres (dev), schema public, by Lakeflow Connect CDC. Users' personal data. Timestamps without time zone and enums are strings."
+    }
+    gp_api = {
+      comment = "gp-api Postgres (prod), schema public, by Lakeflow Connect CDC. Users' personal data. Timestamps without time zone and enums are strings."
+    }
     ddhq = {
       comment = "DDHQ election results CSVs from the shared Google Drive folder"
     }
