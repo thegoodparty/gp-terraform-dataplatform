@@ -78,6 +78,23 @@ mock_provider "astro" {}
 
 
 # Fixed so the membership test can compare ids at plan time.
+# Fixed so the airflow membership test can compare ids at plan time.
+override_resource {
+  target          = databricks_service_principal.airflow["airflow"]
+  override_during = plan
+  values          = { id = "6666666601" }
+}
+override_resource {
+  target          = databricks_service_principal.airflow["airflow_dev"]
+  override_during = plan
+  values          = { id = "6666666602" }
+}
+override_resource {
+  target          = databricks_group.role_pii_viewer
+  override_during = plan
+  values          = { id = "7777777777", display_name = "pii_viewer" }
+}
+
 override_resource {
   target          = databricks_group.role_ingestor
   override_during = plan
@@ -633,5 +650,33 @@ run "the_ddhq_csvs_are_read_with_rfc_quote_escaping" {
   assert {
     condition     = alltrue([for o in databricks_pipeline.ddhq_gdrive.ingestion_definition[0].objects : o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options["escape"] == "\""])
     error_message = "DDHQ doubles quotes inside fields; with the default backslash escape, rows with a quote in a name shift columns."
+  }
+}
+
+run "airflow_reads_in_the_clear_as_pii_viewer" {
+  command = plan
+
+  # matcha, reverse-ETL and the election-api sync run as the airflow
+  # principals and compare or ship real names, emails and phones. A mask on
+  # their inputs would match and write on hashed and nulled values.
+  assert {
+    condition = alltrue([
+      for k in ["airflow", "airflow_dev"] :
+      databricks_group_member.airflow_in_pii_viewer[k].member_id == databricks_service_principal.airflow[k].id
+    ])
+    error_message = "Both airflow principals must be pii_viewer members, so no mask applies to them."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["airflow", "airflow_dev"] :
+      databricks_group_member.airflow_in_pii_viewer[k].group_id == databricks_group.role_pii_viewer.id
+    ])
+    error_message = "The airflow membership must be in pii_viewer, the group every masking policy excepts."
+  }
+
+  assert {
+    condition     = contains(local.policy_except_principals, databricks_group.role_pii_viewer.display_name)
+    error_message = "pii_viewer must stay excepted from the masks, or this membership exempts nothing."
   }
 }

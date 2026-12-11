@@ -87,6 +87,17 @@ resource "databricks_group_member" "dbt_cloud_in_transformer" {
   member_id = data.databricks_service_principal.dbt_cloud.id
 }
 
+# The airflow principals run matcha, reverse-ETL and the election-api sync,
+# which compare or ship real names, emails and phones, so they read in the
+# clear. One principal per environment with the role it needs, rather than a
+# split per job: each machine user stays a single service principal.
+resource "databricks_group_member" "airflow_in_pii_viewer" {
+  for_each  = local.airflow_service_principals
+  provider  = databricks.account
+  group_id  = databricks_group.role_pii_viewer.id
+  member_id = databricks_service_principal.airflow[each.key].id
+}
+
 # delegate (Swarm and the PR reviewer) reads prod masked, as analyst.
 resource "databricks_group_member" "delegate_in_analyst" {
   provider  = databricks.account
