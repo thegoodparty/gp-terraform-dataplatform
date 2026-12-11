@@ -188,9 +188,16 @@ resource "databricks_pipeline" "gp_api_cdc" {
 # pipeline's state and event log, and no data table. USE_SCHEMA and SELECT are
 # singular grants: nothing manages these schemas or tables authoritatively, and
 # an authoritative grant on a schema would own every table grant in it.
+# The pipeline's whole ACL. databricks_permissions replaces every entry, so it
+# names the owner too, as hubspot_lakeflow.tf does.
 resource "databricks_permissions" "gp_api_cdc_grafana_reader" {
   for_each    = local.gp_api_cdc_connected
   pipeline_id = databricks_pipeline.gp_api_cdc[each.key].id
+
+  access_control {
+    service_principal_name = data.databricks_service_principal.github_action.application_id
+    permission_level       = "IS_OWNER"
+  }
 
   access_control {
     service_principal_name = databricks_service_principal.grafana_reader.application_id
