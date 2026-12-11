@@ -67,15 +67,6 @@ resource "databricks_pipeline" "hubspot_lakeflow" {
     }
   }
 
-  notification {
-    email_recipients = var.data_engineering_contact_emails
-    alerts = [
-      "on-update-failure",
-      "on-update-fatal-failure",
-      "on-flow-failure",
-    ]
-  }
-
   run_as {
     service_principal_name = databricks_service_principal.raw_source_loader["hubspot"].application_id
   }
@@ -123,11 +114,6 @@ resource "databricks_job" "hubspot_lakeflow" {
     quartz_cron_expression = "0 0 11,23 * * ?"
     timezone_id            = "UTC"
     pause_status           = "UNPAUSED"
-  }
-
-  email_notifications {
-    on_failure                = var.data_engineering_contact_emails
-    no_alert_for_skipped_runs = true
   }
 
   task {

@@ -83,11 +83,6 @@ resource "databricks_pipeline" "amplitude" {
     }
   }
 
-  notification {
-    email_recipients = var.data_engineering_contact_emails
-    alerts           = ["on-update-fatal-failure"]
-  }
-
   run_as {
     service_principal_name = databricks_service_principal.raw_source_loader["amplitude"].application_id
   }
