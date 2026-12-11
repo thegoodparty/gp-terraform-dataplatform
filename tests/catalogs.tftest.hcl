@@ -677,8 +677,12 @@ run "grafana_reader_covers_every_connected_cdc_env" {
   }
 
   assert {
-    condition     = alltrue([for p in databricks_permissions.gp_api_cdc_grafana_reader : one(p.access_control).permission_level == "CAN_VIEW"])
-    error_message = "Grafana holds CAN_VIEW on pipelines, nothing stronger."
+    condition = alltrue([
+      for p in databricks_permissions.gp_api_cdc_grafana_reader :
+      toset([for ac in p.access_control : ac.permission_level]) == toset(["IS_OWNER", "CAN_VIEW"])
+      && length(p.access_control) == 2
+    ])
+    error_message = "Each CDC pipeline ACL is the owner plus Grafana's CAN_VIEW, nothing stronger for Grafana."
   }
 
   assert {
