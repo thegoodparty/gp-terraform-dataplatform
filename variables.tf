@@ -67,7 +67,7 @@ variable "astro_region" {
 }
 
 variable "data_engineering_contact_emails" {
-  description = "Data engineering alert list: Astro deployment alerts and pipeline failure emails"
+  description = "Data engineering alert list for Astro deployment alerts"
   type        = list(string)
 }
 
@@ -149,10 +149,4 @@ variable "astro_workload_external_ids" {
     each Astro deployment sends, or the role trust policy import shows a diff.
   EOT
   type        = map(string)
-}
-
-variable "databricks_failure_emails_enabled" {
-  description = "Send Databricks pipeline and job failure emails to data_engineering_contact_emails"
-  type        = bool
-  default     = false
 }

@@ -161,18 +161,6 @@ resource "databricks_pipeline" "gp_api_cdc" {
     name    = "gp_api_cdc_event_log"
   }
 
-  dynamic "notification" {
-    for_each = var.databricks_failure_emails_enabled ? [1] : []
-    content {
-      email_recipients = var.data_engineering_contact_emails
-      alerts = [
-        "on-update-failure",
-        "on-update-fatal-failure",
-        "on-flow-failure",
-      ]
-    }
-  }
-
   # The run-as identity owns the tables the pipeline publishes.
   run_as {
     service_principal_name = databricks_service_principal.raw_source_loader[each.value.schema].application_id
