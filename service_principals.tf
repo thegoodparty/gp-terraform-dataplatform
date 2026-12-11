@@ -227,3 +227,24 @@ resource "databricks_service_principal_federation_policy" "github_action_ci" {
     subject   = each.value
   }
 }
+
+# Read-only SP for Grafana's Infinity data source, which alerts on the gp-api
+# CDC pipelines (gp_api_cdc.tf). It has no group and no role: its access is the
+# per-resource grants in gp_api_cdc.tf, the warehouse entry and the raw catalog
+# entry in permissions.tf. An account admin creates its OAuth M2M secret by
+# hand and stores it only in Grafana; see README.
+resource "databricks_service_principal" "grafana_reader" {
+  provider     = databricks.account
+  display_name = "sp_grafana_reader"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "grafana_reader" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_service_principal.grafana_reader.id
+  permissions  = ["USER"]
+}
