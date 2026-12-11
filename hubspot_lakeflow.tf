@@ -67,13 +67,16 @@ resource "databricks_pipeline" "hubspot_lakeflow" {
     }
   }
 
-  notification {
-    email_recipients = var.data_engineering_contact_emails
-    alerts = [
-      "on-update-failure",
-      "on-update-fatal-failure",
-      "on-flow-failure",
-    ]
+  dynamic "notification" {
+    for_each = var.databricks_failure_emails_enabled ? [1] : []
+    content {
+      email_recipients = var.data_engineering_contact_emails
+      alerts = [
+        "on-update-failure",
+        "on-update-fatal-failure",
+        "on-flow-failure",
+      ]
+    }
   }
 
   run_as {
@@ -125,9 +128,12 @@ resource "databricks_job" "hubspot_lakeflow" {
     pause_status           = "UNPAUSED"
   }
 
-  email_notifications {
-    on_failure                = var.data_engineering_contact_emails
-    no_alert_for_skipped_runs = true
+  dynamic "email_notifications" {
+    for_each = var.databricks_failure_emails_enabled ? [1] : []
+    content {
+      on_failure                = var.data_engineering_contact_emails
+      no_alert_for_skipped_runs = true
+    }
   }
 
   task {

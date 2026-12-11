@@ -150,3 +150,9 @@ variable "astro_workload_external_ids" {
   EOT
   type        = map(string)
 }
+
+variable "databricks_failure_emails_enabled" {
+  description = "Send Databricks pipeline and job failure emails to data_engineering_contact_emails"
+  type        = bool
+  default     = false
+}

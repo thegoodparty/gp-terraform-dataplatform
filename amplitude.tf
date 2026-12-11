@@ -83,9 +83,12 @@ resource "databricks_pipeline" "amplitude" {
     }
   }
 
-  notification {
-    email_recipients = var.data_engineering_contact_emails
-    alerts           = ["on-update-fatal-failure"]
+  dynamic "notification" {
+    for_each = var.databricks_failure_emails_enabled ? [1] : []
+    content {
+      email_recipients = var.data_engineering_contact_emails
+      alerts           = ["on-update-fatal-failure"]
+    }
   }
 
   run_as {
