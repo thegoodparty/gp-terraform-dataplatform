@@ -285,6 +285,26 @@ and may sit in the pipeline's staging volume in the destination schema.
 `gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
 policy (`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline.
 
+### Grafana reader (`sp_grafana_reader`)
+
+Grafana alerts on the gp-api CDC pipelines through its Infinity data source,
+which calls the Databricks REST API as `sp_grafana_reader`. The principal has
+workspace access only: no admin rights, no cluster creation and no group. Per
+connected env, Terraform gives it:
+
+- `CAN_VIEW` on the pipeline (`gp_api_cdc.tf`)
+- `USE_SCHEMA` on the env's raw schema, and `SELECT` on
+  `raw.<schema>.gp_api_cdc_event_log` only, never on a data table
+- `USE_CATALOG` on `raw` (an entry in `local.raw_catalog_grants`) and `CAN_USE`
+  on the Serverless Starter warehouse (an entry in its permissions)
+
+An env joins automatically when it is added to `gp_api_cdc_connected_envs`.
+
+Stays outside Terraform, because `databricks_service_principal_secret` records
+the value in state: an account admin creates the OAuth M2M secret for
+`sp_grafana_reader` in the account console and stores it only in Grafana.
+Rotate it there the same way.
+
 ### gp-api Postgres federation (Lakehouse Federation)
 
 `gp_api_federation.tf` lets Databricks query gp-api's Aurora database (`gpdb`)

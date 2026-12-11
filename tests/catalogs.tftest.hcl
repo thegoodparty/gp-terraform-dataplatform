@@ -158,6 +158,15 @@ override_resource {
   }
 }
 
+override_resource {
+  target          = databricks_service_principal.grafana_reader
+  override_during = plan
+  values = {
+    id             = "4444444447"
+    application_id = "00000000-0000-0000-0000-00000000ffff"
+  }
+}
+
 variables {
   databricks_account_id           = "00000000-0000-0000-0000-000000000000"
   workspace_id                    = "0000000000000000"
@@ -633,5 +642,65 @@ run "the_ddhq_csvs_are_read_with_rfc_quote_escaping" {
   assert {
     condition     = alltrue([for o in databricks_pipeline.ddhq_gdrive.ingestion_definition[0].objects : o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options["escape"] == "\""])
     error_message = "DDHQ doubles quotes inside fields; with the default backslash escape, rows with a quote in a name shift columns."
+  }
+}
+
+run "grafana_reader_has_workspace_access_only" {
+  command = plan
+
+  assert {
+    condition     = databricks_service_principal.grafana_reader.display_name == "sp_grafana_reader"
+    error_message = "The Grafana principal is named sp_grafana_reader."
+  }
+
+  assert {
+    condition     = databricks_mws_permission_assignment.grafana_reader.permissions == toset(["USER"])
+    error_message = "sp_grafana_reader is a workspace user, not an admin."
+  }
+
+  assert {
+    condition     = local.raw_catalog_grants["grafana_reader"].privileges == ["USE_CATALOG"]
+    error_message = "On the raw catalog, sp_grafana_reader holds USE_CATALOG only."
+  }
+}
+
+run "grafana_reader_covers_every_connected_cdc_env" {
+  command = plan
+
+  variables {
+    gp_api_cdc_connected_envs = ["dev", "prod"]
+  }
+
+  assert {
+    condition     = toset(keys(databricks_permissions.gp_api_cdc_grafana_reader)) == toset(["dev", "prod"])
+    error_message = "Every connected pipeline gets a CAN_VIEW entry for Grafana."
+  }
+
+  assert {
+    condition     = alltrue([for p in databricks_permissions.gp_api_cdc_grafana_reader : one(p.access_control).permission_level == "CAN_VIEW"])
+    error_message = "Grafana holds CAN_VIEW on pipelines, nothing stronger."
+  }
+
+  assert {
+    condition     = databricks_grant.gp_api_cdc_grafana_reader_event_log["prod"].table == "raw.gp_api.gp_api_cdc_event_log" && databricks_grant.gp_api_cdc_grafana_reader_event_log["dev"].table == "raw.gp_api_dev.gp_api_cdc_event_log"
+    error_message = "SELECT is on each env's event log table."
+  }
+
+  assert {
+    condition     = alltrue([for g in databricks_grant.gp_api_cdc_grafana_reader_event_log : g.privileges == toset(["SELECT"])]) && alltrue([for g in databricks_grant.gp_api_cdc_grafana_reader_schema : g.privileges == toset(["USE_SCHEMA"])])
+    error_message = "Grafana holds SELECT on the event log table and USE_SCHEMA on the schema, and nothing else."
+  }
+}
+
+run "grafana_reader_has_nothing_before_an_env_is_connected" {
+  command = plan
+
+  variables {
+    gp_api_cdc_connected_envs = []
+  }
+
+  assert {
+    condition     = length(databricks_permissions.gp_api_cdc_grafana_reader) == 0 && length(databricks_grant.gp_api_cdc_grafana_reader_event_log) == 0 && length(databricks_grant.gp_api_cdc_grafana_reader_schema) == 0
+    error_message = "No pipeline or event log table exists yet, so no grant is made."
   }
 }
