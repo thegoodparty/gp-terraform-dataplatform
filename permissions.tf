@@ -741,9 +741,11 @@ locals {
       principal  = databricks_group.role_pii_viewer.display_name
       privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
     }
+    # The prod build copies models Research registered in their own dev schemas,
+    # so it needs USE_SCHEMA and EXECUTE on them.
     "transformer" = {
       principal  = databricks_group.role_transformer.display_name
-      privileges = ["USE_CATALOG", "CREATE_SCHEMA"]
+      privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA", "EXECUTE"]
     }
     "admin" = {
       principal  = databricks_group.role_admin.display_name
