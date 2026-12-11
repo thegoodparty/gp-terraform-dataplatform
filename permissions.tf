@@ -695,8 +695,9 @@ resource "databricks_grant" "segment_source_schema_transformer_apply_tag" {
 locals {
   # raw holds the unmasked values, so every entry is an exception with a reason.
   # analyst is deliberately absent: it reads prod, and no policy attaches to raw
-  # yet, so a prod view over raw would carry no mask either. Airflow and matcha
-  # reach raw by assuming ingestor once roles replace their standing grants.
+  # yet, so a prod view over raw would carry no mask either. The airflow
+  # principals read raw through pii_viewer (roles.tf); they also write it, as
+  # their loaders' raw source roles allow.
   raw_catalog_grants_base = {
     "dbt_cloud" = {
       principal  = data.databricks_service_principal.dbt_cloud.application_id

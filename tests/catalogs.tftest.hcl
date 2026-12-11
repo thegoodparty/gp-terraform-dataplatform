@@ -77,7 +77,6 @@ mock_provider "aws" {
 mock_provider "astro" {}
 
 
-# Fixed so the membership test can compare ids at plan time.
 # Fixed so the airflow membership test can compare ids at plan time.
 override_resource {
   target          = databricks_service_principal.airflow["airflow"]
@@ -95,6 +94,7 @@ override_resource {
   values          = { id = "7777777777", display_name = "pii_viewer" }
 }
 
+# Fixed so the membership test can compare ids at plan time.
 override_resource {
   target          = databricks_group.role_ingestor
   override_during = plan
