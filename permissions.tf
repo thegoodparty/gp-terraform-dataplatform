@@ -410,10 +410,10 @@ resource "databricks_permissions" "sql_warehouse_starter" {
     }
   }
 
-  # Grafana runs its CDC alert queries on this warehouse.
+  # Grafana's CDC alert queries run here, as the cdc_observer role.
   access_control {
-    service_principal_name = databricks_service_principal.grafana_reader.application_id
-    permission_level       = "CAN_USE"
+    group_name       = databricks_group.role_cdc_observer.display_name
+    permission_level = "CAN_USE"
   }
 
   # Analytics governance loop reads the two dbt tables from this warehouse.
@@ -444,7 +444,7 @@ resource "databricks_permissions" "sql_warehouse_starter" {
   # can be asked for a group that is not yet assigned to the workspace.
   depends_on = [
     databricks_mws_permission_assignment.airflow,
-    databricks_mws_permission_assignment.grafana_reader,
+    databricks_mws_permission_assignment.role_cdc_observer,
     databricks_mws_permission_assignment.product_analytics,
     databricks_mws_permission_assignment.raw_source_ingestor,
     databricks_group.role_analyst,
@@ -725,11 +725,11 @@ locals {
     }
   }
 
-  # Grafana reads only the gp-api CDC event log tables. USE_CATALOG is all it
-  # holds here; schema and table grants are in gp_api_cdc.tf.
+  # cdc_observer reads only the gp-api CDC event log tables. USE_CATALOG is all
+  # it holds here; schema and table grants are in gp_api_cdc.tf.
   raw_catalog_grants_grafana = {
-    "grafana_reader" = {
-      principal  = databricks_service_principal.grafana_reader.application_id
+    "cdc_observer" = {
+      principal  = databricks_group.role_cdc_observer.display_name
       privileges = ["USE_CATALOG"]
     }
   }
@@ -794,7 +794,7 @@ resource "databricks_grants" "catalog_raw" {
     databricks_group.role_pii_viewer,
     databricks_group.role_ingestor,
     databricks_group.role_transformer,
-    databricks_mws_permission_assignment.grafana_reader
+    databricks_mws_permission_assignment.role_cdc_observer
   ]
 }
 

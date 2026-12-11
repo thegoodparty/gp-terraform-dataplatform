@@ -285,25 +285,40 @@ and may sit in the pipeline's staging volume in the destination schema.
 `gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
 policy (`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline.
 
-### Grafana reader (`sp_grafana_reader`)
+### Grafana (`sp_grafana`) and the roles it assumes
 
-Grafana alerts on the gp-api CDC pipelines through its Infinity data source,
-which calls the Databricks REST API as `sp_grafana_reader`. The principal has
-workspace access only: no admin rights, no cluster creation and no group. Per
-connected env, Terraform gives it:
+Each machine actor has one service principal: GitHub Actions, Airflow, Grafana
+and so on. A principal reaches different rights by assuming a role, which is an
+account group, rather than by holding grants itself. Grafana's principal,
+`sp_grafana`, belongs to no group and holds no grant. Each Grafana data source
+that calls Databricks uses the same OAuth client and adds one role to its token
+request, so each data source has only that role's rights.
 
-- `CAN_VIEW` on the pipeline (`gp_api_cdc.tf`)
-- `USE_SCHEMA` on the env's raw schema, and `SELECT` on
-  `raw.<schema>.gp_api_cdc_event_log` only, never on a data table
-- `USE_CATALOG` on `raw` (an entry in `local.raw_catalog_grants`) and `CAN_USE`
-  on the Serverless Starter warehouse (an entry in its permissions)
+Roles Grafana assumes are in `grafana_roles.tf`. `sp_grafana` holds Assume on
+each one directly, through the group's rule set, which Terraform manages. It is
+never a member, because membership would give a token without a role the
+group's rights.
 
-An env joins automatically when it is added to `gp_api_cdc_connected_envs`.
+| Role | Used by | Rights |
+|---|---|---|
+| `cdc_observer` | gp-api CDC pipeline alerts | `CAN_VIEW` on each connected `gp-api-<env>-cdc` pipeline; `USE_CATALOG` on `raw`; `USE_SCHEMA` on each env's raw schema and `SELECT` on `raw.<schema>.gp_api_cdc_event_log` only, never a data table; `CAN_USE` on the Serverless Starter warehouse |
+
+An env joins `cdc_observer` automatically when it is added to
+`gp_api_cdc_connected_envs`. A new kind of alert gets a new role here with the
+rights it needs, and a new Grafana data source that assumes it. Grafana never
+assumes a broad role such as `ingestor` or `admin`.
+
+The Grafana data source (Infinity, OAuth2 client credentials):
+
+- Token URL: `https://<workspace host>/oidc/v1/token`, scope `all-apis`.
+- Client ID: `sp_grafana`'s application id. Client secret: its OAuth secret.
+- Endpoint parameter `assume_group`: the role's group id, from the Terraform
+  output `grafana_role_group_ids`.
 
 Stays outside Terraform, because `databricks_service_principal_secret` records
 the value in state: an account admin creates the OAuth M2M secret for
-`sp_grafana_reader` in the account console and stores it only in Grafana.
-Rotate it there the same way.
+`sp_grafana` in the account console and stores it only in Grafana. Rotate it
+there the same way.
 
 ### gp-api Postgres federation (Lakehouse Federation)
 

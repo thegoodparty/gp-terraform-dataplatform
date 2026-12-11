@@ -228,23 +228,25 @@ resource "databricks_service_principal_federation_policy" "github_action_ci" {
   }
 }
 
-# Read-only SP for Grafana's Infinity data source, which alerts on the gp-api
-# CDC pipelines (gp_api_cdc.tf). It has no group and no role: its access is the
-# per-resource grants in gp_api_cdc.tf, the warehouse entry and the raw catalog
-# entry in permissions.tf. An account admin creates its OAuth M2M secret by
-# hand and stores it only in Grafana; see README.
-resource "databricks_service_principal" "grafana_reader" {
+# Grafana's one service principal (one principal per machine actor). It holds
+# no grant and no group membership of its own: every right comes from a role it
+# assumes, by adding assume_group=<role group id> to its OAuth token request.
+# Each Grafana data source names one role. The roles and the Assume grants are
+# in grafana_roles.tf. An account admin creates its OAuth M2M secret by hand
+# and stores it only in Grafana; see README.
+resource "databricks_service_principal" "grafana" {
   provider     = databricks.account
-  display_name = "sp_grafana_reader"
+  display_name = "sp_grafana"
 
   lifecycle {
     prevent_destroy = true
   }
 }
 
-resource "databricks_mws_permission_assignment" "grafana_reader" {
+# A principal must be assigned to the workspace to assume a role there.
+resource "databricks_mws_permission_assignment" "grafana" {
   provider     = databricks.account
   workspace_id = var.workspace_id
-  principal_id = databricks_service_principal.grafana_reader.id
+  principal_id = databricks_service_principal.grafana.id
   permissions  = ["USER"]
 }

@@ -184,13 +184,15 @@ resource "databricks_pipeline" "gp_api_cdc" {
   ]
 }
 
-# Grafana's read-only principal (service_principals.tf) sees each connected
-# pipeline's state and event log, and no data table. USE_SCHEMA and SELECT are
-# singular grants: nothing manages these schemas or tables authoritatively, and
-# an authoritative grant on a schema would own every table grant in it.
-# The pipeline's whole ACL. databricks_permissions replaces every entry, so it
-# names the owner too, as hubspot_lakeflow.tf does.
-resource "databricks_permissions" "gp_api_cdc_grafana_reader" {
+# The cdc_observer role (grafana_roles.tf), which sp_grafana assumes, sees each
+# connected pipeline's state and event log, and no data table. USE_SCHEMA and
+# SELECT are singular grants: nothing manages these schemas or tables
+# authoritatively, and an authoritative grant on a schema would own every table
+# grant in it.
+#
+# This is the pipeline's whole ACL. databricks_permissions replaces every entry,
+# so it names the owner too, as hubspot_lakeflow.tf does.
+resource "databricks_permissions" "gp_api_cdc_pipeline" {
   for_each    = local.gp_api_cdc_connected
   pipeline_id = databricks_pipeline.gp_api_cdc[each.key].id
 
@@ -200,31 +202,31 @@ resource "databricks_permissions" "gp_api_cdc_grafana_reader" {
   }
 
   access_control {
-    service_principal_name = databricks_service_principal.grafana_reader.application_id
-    permission_level       = "CAN_VIEW"
+    group_name       = databricks_group.role_cdc_observer.display_name
+    permission_level = "CAN_VIEW"
   }
 
-  depends_on = [databricks_mws_permission_assignment.grafana_reader]
+  depends_on = [databricks_mws_permission_assignment.role_cdc_observer]
 }
 
-resource "databricks_grant" "gp_api_cdc_grafana_reader_schema" {
+resource "databricks_grant" "gp_api_cdc_observer_schema" {
   for_each   = local.gp_api_cdc_connected
   schema     = "${databricks_catalog.raw.name}.${databricks_schema.raw_source[each.value.schema].name}"
-  principal  = databricks_service_principal.grafana_reader.application_id
+  principal  = databricks_group.role_cdc_observer.display_name
   privileges = ["USE_SCHEMA"]
 
-  depends_on = [databricks_mws_permission_assignment.grafana_reader]
+  depends_on = [databricks_mws_permission_assignment.role_cdc_observer]
 }
 
 # The pipeline creates the event log table, so the grant waits for it.
-resource "databricks_grant" "gp_api_cdc_grafana_reader_event_log" {
+resource "databricks_grant" "gp_api_cdc_observer_event_log" {
   for_each   = local.gp_api_cdc_connected
   table      = "${databricks_catalog.raw.name}.${databricks_schema.raw_source[each.value.schema].name}.gp_api_cdc_event_log"
-  principal  = databricks_service_principal.grafana_reader.application_id
+  principal  = databricks_group.role_cdc_observer.display_name
   privileges = ["SELECT"]
 
   depends_on = [
     databricks_pipeline.gp_api_cdc,
-    databricks_mws_permission_assignment.grafana_reader,
+    databricks_mws_permission_assignment.role_cdc_observer,
   ]
 }
