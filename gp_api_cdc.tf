@@ -107,6 +107,9 @@ resource "databricks_pipeline" "gp_api_cdc" {
   ingestion_definition {
     connection_name = "gp_api_cdc_${each.key}"
     connector_type  = "CDC"
+    # Databricks stores this on a Postgres CDC pipeline either way. Declared, so
+    # a plan does not try to clear it.
+    source_type = "POSTGRESQL"
 
     objects {
       schema {
@@ -174,6 +177,14 @@ resource "databricks_pipeline" "gp_api_cdc" {
   # The run-as identity owns the tables the pipeline publishes.
   run_as {
     service_principal_name = databricks_service_principal.raw_source_loader[each.value.schema].application_id
+  }
+
+  # Databricks sets the gateway's staging location itself, in a volume named
+  # after the pipeline's own id, which is not known until the pipeline exists.
+  # The provider does not treat it as server-set, so without this every plan
+  # tries to clear it.
+  lifecycle {
+    ignore_changes = [ingestion_definition[0].data_staging_options]
   }
 
   depends_on = [

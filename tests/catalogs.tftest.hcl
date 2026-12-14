@@ -480,6 +480,13 @@ run "gp_api_cdc_dev_runs_as_its_own_loader_into_raw" {
     error_message = "The pipeline reads the gp_api_cdc_<env> connection as an integrated CDC pipeline."
   }
 
+  # Databricks stores POSTGRESQL on a Postgres CDC pipeline whether or not the
+  # config says so; leaving it out makes every plan try to clear it.
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["dev"].ingestion_definition[0].source_type == "POSTGRESQL"
+    error_message = "Declare source_type POSTGRESQL, or every plan shows a change to the live pipeline."
+  }
+
   assert {
     condition     = databricks_grant.gp_api_cdc_connection_loader["dev"].principal == "00000000-0000-0000-0000-00000000dddd" && databricks_grant.gp_api_cdc_connection_loader["dev"].privileges == toset(["USE_CONNECTION"])
     error_message = "Only the dev loader may use the dev connection, and nothing more."
