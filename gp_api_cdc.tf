@@ -39,6 +39,14 @@ locals {
       "pending_forward_token_hash",
     ]
   }
+
+  # Added and dropped columns and truncates re-copy the table instead of
+  # stopping it. A table object's table_configuration replaces the
+  # pipeline-level one as a whole, so every table object must repeat this.
+  gp_api_cdc_auto_full_refresh_policy = {
+    enabled            = true
+    min_interval_hours = 1
+  }
 }
 
 # Holds postgres-password, if the connection reads its password from there.
@@ -120,6 +128,10 @@ resource "databricks_pipeline" "gp_api_cdc" {
           destination_schema  = databricks_schema.raw_source[each.value.schema].name
           table_configuration {
             exclude_columns = objects.value
+            auto_full_refresh_policy {
+              enabled            = local.gp_api_cdc_auto_full_refresh_policy.enabled
+              min_interval_hours = local.gp_api_cdc_auto_full_refresh_policy.min_interval_hours
+            }
           }
         }
       }
@@ -141,11 +153,9 @@ resource "databricks_pipeline" "gp_api_cdc" {
 
     table_configuration {
       scd_type = "SCD_TYPE_1"
-      # Added and dropped columns and truncates re-copy the table instead of
-      # stopping the pipeline.
       auto_full_refresh_policy {
-        enabled            = true
-        min_interval_hours = 1
+        enabled            = local.gp_api_cdc_auto_full_refresh_policy.enabled
+        min_interval_hours = local.gp_api_cdc_auto_full_refresh_policy.min_interval_hours
       }
     }
 
