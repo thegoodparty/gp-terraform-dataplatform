@@ -54,6 +54,9 @@ resource "databricks_pipeline" "ddhq_gdrive" {
           destination_catalog = databricks_catalog.raw.name
           destination_schema  = databricks_schema.raw_source["ddhq"].name
           destination_table   = objects.key
+          # Databricks returns an empty table_configuration on every table
+          # object; declared empty, so a plan does not try to remove it.
+          table_configuration {}
 
           connector_options {
             gdrive_options {
@@ -181,6 +184,9 @@ resource "databricks_pipeline" "ddhq_gsheet" {
           destination_catalog = databricks_catalog.raw.name
           destination_schema  = databricks_schema.raw_source["ddhq"].name
           destination_table   = objects.key
+          # Databricks returns an empty table_configuration on every table
+          # object; declared empty, so a plan does not try to remove it.
+          table_configuration {}
 
           connector_options {
             gdrive_options {

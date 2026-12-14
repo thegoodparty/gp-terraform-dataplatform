@@ -703,3 +703,18 @@ run "airflow_reads_in_the_clear_as_pii_viewer" {
     error_message = "pii_viewer must stay excepted from the masks, or this membership exempts nothing."
   }
 }
+
+run "ddhq_pipelines_declare_the_table_configuration_databricks_stores" {
+  command = plan
+
+  # Databricks returns an empty table_configuration on every DDHQ table object;
+  # left undeclared, every plan shows both pipelines updating to remove it.
+  assert {
+    condition = alltrue(flatten([
+      for p in [databricks_pipeline.ddhq_gdrive, databricks_pipeline.ddhq_gsheet] : [
+        for o in p.ingestion_definition[0].objects : length(o.table[0].table_configuration) == 1
+      ]
+    ]))
+    error_message = "Each DDHQ table object must declare its (empty) table_configuration."
+  }
+}
