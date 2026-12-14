@@ -513,6 +513,22 @@ run "gp_api_cdc_excludes_the_secret_columns" {
     error_message = "One schema object and three table objects, one per table with a secret column."
   }
 
+  # A table object's table_configuration replaces the pipeline-level one, so
+  # each must carry the auto full refresh policy or a column change stops it.
+  assert {
+    condition = alltrue([
+      for o in databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects :
+      o.table[0].table_configuration[0].auto_full_refresh_policy[0].enabled
+      if length(o.table) > 0
+    ])
+    error_message = "Every table object must repeat the auto full refresh policy."
+  }
+
+  assert {
+    condition     = databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].table_configuration[0].auto_full_refresh_policy[0].enabled
+    error_message = "The pipeline-level auto full refresh policy is on."
+  }
+
   assert {
     condition     = databricks_pipeline.gp_api_cdc["prod"].schema == "gp_api"
     error_message = "Prod lands in raw.gp_api."
