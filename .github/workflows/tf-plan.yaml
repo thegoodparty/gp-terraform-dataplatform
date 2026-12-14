@@ -70,13 +70,13 @@ jobs:
           exit 1
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ inputs.role-to-assume }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
@@ -246,7 +246,7 @@ jobs:
 
       # The comment job on pull requests reads only the summary, which is filtered.
       - name: Upload Plan Summary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: plan-summary
           path: plan_summary.md
@@ -256,7 +256,7 @@ jobs:
       # travels with it because apply checks a zip the plan hashed, not a rebuilt one.
       - name: Upload Plan Artifact
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: tfplan
           path: |
