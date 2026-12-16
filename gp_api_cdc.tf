@@ -28,10 +28,6 @@ locals {
   # followed by a full refresh of that table in the same update. Never list a
   # key column: the table fails with INGESTION_GATEWAY_KEY_COLUMN_NOT_SELECTED.
   gp_api_cdc_excluded_columns = {
-    user = [
-      "password",
-      "password_reset_token",
-    ]
     peerly_phone_list = [
       "token",
     ]

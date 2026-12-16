@@ -273,10 +273,10 @@ Order, per env, dev first:
 
 **Secret columns.** The publication and the Aurora role carry every column.
 `local.gp_api_cdc_excluded_columns` lists the columns the pipeline drops before
-they reach `raw`: `user.password`, `user.password_reset_token`,
-`peerly_phone_list.token` and `outreach_email_sender.pending_forward_token_hash`.
-A new secret column in gp-api is a one-line change there, plus a full refresh of
-that table in the same update. Changing the selection on a table that is already
+they reach `raw`: `peerly_phone_list.token` and
+`outreach_email_sender.pending_forward_token_hash`. A new secret column in
+gp-api is a one-line change there, plus a full refresh of that table in the same
+update. Changing the selection on a table that is already
 ingesting fails with `CANNOT_CHANGE_COLUMN_SELECTION_WITHOUT_FULL_REFRESH`
 otherwise. Never list a key column. The values still travel in the WAL stream
 and may sit in the pipeline's staging volume in the destination schema.
