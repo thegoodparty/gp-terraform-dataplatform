@@ -35,6 +35,11 @@ locals {
     ddhq = {
       comment = "DDHQ election results CSVs from the shared Google Drive folder"
     }
+    # Loaded by hand, as admin, from the analyst tooling that gathers and
+    # glosses the quotes; the loader has no job yet.
+    resident_quotes = {
+      comment = "Resident quotes for the Serve welcome map: real comments, their glosses and districts, and synthetic fallbacks. Verbatim comments can name a speaker or their address."
+    }
   }
 }
 
