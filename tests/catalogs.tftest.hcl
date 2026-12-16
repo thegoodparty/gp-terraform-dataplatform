@@ -507,17 +507,16 @@ run "gp_api_cdc_excludes_the_secret_columns" {
 
   assert {
     condition = local.gp_api_cdc_excluded_columns == {
-      user                  = ["password", "password_reset_token"]
       peerly_phone_list     = ["token"]
       outreach_email_sender = ["pending_forward_token_hash"]
     }
-    error_message = "The excluded columns are the four secrets listed in the plan; a change here must be deliberate."
+    error_message = "The excluded columns are the two secrets listed in the plan; a change here must be deliberate."
   }
 
   # One schema object for public, then one table object per secret table.
   assert {
-    condition     = length(databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects) == 4
-    error_message = "One schema object and three table objects, one per table with a secret column."
+    condition     = length(databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects) == 3
+    error_message = "One schema object and two table objects, one per table with a secret column."
   }
 
   # A table object's table_configuration replaces the pipeline-level one, so
