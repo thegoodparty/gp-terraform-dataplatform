@@ -162,10 +162,9 @@ resource "databricks_pipeline" "gp_api_cdc" {
       }
     }
 
-    full_refresh_window {
-      start_hour   = 9
-      time_zone_id = "UTC"
-    }
+    # No full_refresh_window: a window holds every snapshot, including the
+    # automatic ones after a migration, until its start hour, so a table could
+    # stay stale for up to a day. Most tables snapshot in seconds.
   }
 
   event_log {
