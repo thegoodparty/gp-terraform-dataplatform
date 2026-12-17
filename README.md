@@ -477,16 +477,19 @@ Two ways out, and the choice is deliberate:
    More moving parts, and `open` does not propagate, so the exemption stays local
    to the object it is set on.
 
-Neither is applied. The policies were added with the salt untagged, because the
-tag is a classification decision rather than a consequence of the policy shape.
-The masking verification measures `length(governance.pseudonym(...))` first,
-before any other check, and it is what forces this decision.
+Option 1 is applied. The tag was set by hand on 2026-11-24, after the masking
+verification below, and `governance.tf` now manages it as
+`databricks_entity_tag_assignment.pseudonym_salt_classified`, so a later change
+cannot drop it silently. With the tag on, `system.query.history` showed no
+`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY` error from 2026-12-03 to
+2026-12-17, while masked prod readers ran queries that read the salt. The raw and
+dev masks call the same function, so they rely on the same tag.
 
 Both options open the salt to every masked reader, because lifting the row
 filter lifts it for direct selects too, and a salt with a list of candidate
-emails reverses every identifier hash. The masking verification confirmed the
-failure: identifier columns on `gp_api_voters` error for analyst with
-`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
+emails reverses every identifier hash. Before the tag, the masking
+verification saw the failure: identifier columns on `gp_api_voters` errored for
+analyst with `UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
 closed is to hold it as a Unity Catalog secret, read by a Python UDF that declares
 it in a `SECRETS` clause and so reads it with the function owner's rights. Callers
 then need only `EXECUTE`, and a SQL wrapper over that UDF is what the policy

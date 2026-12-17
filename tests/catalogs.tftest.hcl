@@ -152,6 +152,10 @@ override_resource {
 }
 
 override_resource {
+  target = databricks_entity_tag_assignment.pseudonym_salt_classified
+}
+
+override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 
@@ -794,5 +798,16 @@ run "raw_and_dev_except_no_engineer_group" {
   assert {
     condition     = alltrue([for k, p in databricks_policy_info.enforced_mask_columns : contains(p.except_principals, "pii_viewer")])
     error_message = "pii_viewer stays excepted on raw and dev."
+  }
+}
+
+run "the_pseudonym_salt_is_classified" {
+  command = plan
+
+  # Without it the row filter empties the salt for the querying user, and every
+  # identifier mask, prod, raw and dev, nulls or errors.
+  assert {
+    condition     = databricks_entity_tag_assignment.pseudonym_salt_classified.entity_name == "goodparty_data_catalog.governance.pseudonym_salt" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_key == "classified" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_value == "true"
+    error_message = "The pseudonym salt must carry classified=true, or the masks that call pseudonym break."
   }
 }

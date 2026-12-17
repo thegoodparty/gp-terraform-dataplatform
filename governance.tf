@@ -55,6 +55,28 @@ resource "databricks_sql_table" "pseudonym_salt" {
   }
 }
 
+# pseudonym reads the salt in a subquery, and Unity Catalog evaluates the
+# closed_until_classified row filter on that read for the querying user. An
+# untagged salt reads as no rows, so every identifier mask, on prod, raw and dev
+# alike, returns null or errors. The tag was set by hand on 2026-11-24; this pins
+# it so nothing can drop it silently. It opens the salt to no one new: analyst
+# already reaches it through catalog SELECT.
+resource "databricks_entity_tag_assignment" "pseudonym_salt_classified" {
+  entity_type = "tables"
+  entity_name = "${databricks_catalog.main.name}.${databricks_schema.governance.name}.${databricks_sql_table.pseudonym_salt.name}"
+  tag_key     = "classified"
+  tag_value   = "true"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+import {
+  id = "tables,goodparty_data_catalog.governance.pseudonym_salt,classified"
+  to = databricks_entity_tag_assignment.pseudonym_salt_classified
+}
+
 # Authoritative, and safe here: this schema is created by this stack, and the
 # only other writer is dbt_cloud's own builds.
 #
