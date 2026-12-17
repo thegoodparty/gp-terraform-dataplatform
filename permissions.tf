@@ -694,8 +694,8 @@ resource "databricks_grant" "segment_source_schema_transformer_apply_tag" {
 # missing row rather than a missing block.
 locals {
   # raw holds the unmasked values, so every entry is an exception with a reason.
-  # analyst is deliberately absent: it reads prod, and no policy attaches to raw
-  # yet, so a prod view over raw would carry no mask either. The airflow
+  # analyst is deliberately absent: it reads prod, and a prod view over raw is
+  # masked by the raw column masks in policies_raw_dev.tf. The airflow
   # principals read raw through pii_viewer (roles.tf) and do not write it: raw
   # writes belong to the per-source loaders and admin.
   raw_catalog_grants_base = {

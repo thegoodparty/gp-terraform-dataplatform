@@ -34,12 +34,15 @@ locals {
     }
   ]...)
 
-  # Off for raw until a tag job stamps classified=true on raw tables: none
-  # carries it today, so the filter would empty every raw table and every prod
-  # view over one. dev tables are dbt-built and classified by propagation.
+  # Off on both until the prod dbt hook stamps classified=true on the raw tables
+  # the sources declare: none carries it today. A raw filter would empty every
+  # raw table and every prod view over one. dev tables get classified by
+  # propagation from what they read, so a dev staging model over raw stays
+  # unclassified, and empty, until raw is. Both go on together once a prod build
+  # has classified raw.
   closed_until_classified_enabled = {
     raw = false
-    dev = true
+    dev = false
   }
 }
 

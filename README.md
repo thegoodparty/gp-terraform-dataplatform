@@ -94,9 +94,10 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks and the row filter for
-`account users`, with the same exceptions as prod, so a tagged table built or
-copied there is masked the same way. Elevated work goes in a `pii_<user>`
+the latter created by dbt Cloud. dev carries both masks for `account users`,
+excepting only `pii_viewer`, so a tagged table built or copied there is masked
+the same way. dev's row filter stays off with raw's, because a dev model over an
+unclassified raw table would inherit no `classified` tag and read as empty. Elevated work goes in a `pii_<user>`
 schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather

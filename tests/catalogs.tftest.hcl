@@ -756,17 +756,26 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   }
 
   assert {
+    condition = alltrue(flatten([
+      for k, p in databricks_policy_info.enforced_mask_columns : [
+        for src, g in databricks_group.raw_source_ingestor : contains(p.except_principals, g.display_name)
+      ] if startswith(k, "raw.")
+    ]))
+    error_message = "Every per-source ingestor is excepted on raw, or its loader merges on masked keys."
+  }
+
+  assert {
     condition     = !contains(databricks_policy_info.enforced_mask_columns["dev.mask_identifier"].except_principals, "ingestor")
     error_message = "The loader exemption is raw-only."
   }
 }
 
-run "raw_has_no_row_filter_until_raw_tables_are_classified" {
+run "no_raw_or_dev_row_filter_until_raw_tables_are_classified" {
   command = plan
 
   assert {
-    condition     = keys(databricks_policy_info.enforced_closed_until_classified) == ["dev"]
-    error_message = "No raw table carries classified=true yet, so a raw row filter would empty every raw table and every view over one."
+    condition     = length(databricks_policy_info.enforced_closed_until_classified) == 0
+    error_message = "No raw table carries classified=true yet, so a raw or dev row filter would empty raw tables, prod views over them and dev models built from them."
   }
 }
 
