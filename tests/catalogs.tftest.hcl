@@ -769,3 +769,21 @@ run "raw_has_no_row_filter_until_raw_tables_are_classified" {
     error_message = "No raw table carries classified=true yet, so a raw row filter would empty every raw table and every view over one."
   }
 }
+
+run "raw_and_dev_except_no_engineer_group" {
+  command = plan
+
+  # Engineers read raw and dev in the clear only by elevating to pii_viewer.
+  assert {
+    condition = alltrue(concat(
+      [for k, p in databricks_policy_info.enforced_mask_columns : !contains(p.except_principals, "data-engineers")],
+      [for k, p in databricks_policy_info.enforced_closed_until_classified : !contains(p.except_principals, "data-engineers")],
+    ))
+    error_message = "raw and dev must not except data-engineers; engineers elevate to pii_viewer."
+  }
+
+  assert {
+    condition     = alltrue([for k, p in databricks_policy_info.enforced_mask_columns : contains(p.except_principals, "pii_viewer")])
+    error_message = "pii_viewer stays excepted on raw and dev."
+  }
+}

@@ -6,23 +6,25 @@
 # TO is account users here because nothing reaches raw or dev without a grant
 # that is narrower than analyst, and a principal outside the role chain (a
 # service principal with its own grant) must be masked too. EXCEPT is the clear
-# readers: pii_viewer and the transformer nested in it, and data-engineers until
-# a pii_viewer switch works for dbt development runs, as on prod. Raw adds the
-# loaders, since a loader masked on the table it merges into would match on
-# hashed keys and insert duplicates.
+# readers: pii_viewer and the transformer nested in it. Unlike prod, there is no
+# data-engineers exemption: an engineer reads raw and dev in the clear only by
+# elevating to pii_viewer. Raw adds the loaders, since a loader masked on the
+# table it merges into would match on hashed keys and insert duplicates.
 locals {
   enforced_catalogs = {
     raw = databricks_catalog.raw.name
     dev = databricks_catalog.dev.name
   }
 
+  enforced_clear_readers = [databricks_group.role_pii_viewer.display_name]
+
   enforced_policy_except = {
-    raw = concat(local.policy_except_principals, [
+    raw = concat(local.enforced_clear_readers, [
       databricks_group.role_ingestor.display_name,
       ], [
       for k, _ in local.raw_sources : databricks_group.raw_source_ingestor[k].display_name
     ])
-    dev = local.policy_except_principals
+    dev = local.enforced_clear_readers
   }
 
   enforced_column_masks = merge([

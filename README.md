@@ -68,8 +68,9 @@ Someone who needs raw in the clear reads it as `pii_viewer` or `transformer`.
 
 Raw tables carry tags, and `policies_raw_dev.tf` attaches the two column masks
 to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
-in it), `data-engineers` for now, and the loaders, which must merge on clear
-keys. Unity Catalog evaluates the policy on the table underneath a view, so a
+in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
+dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
+read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
 prod view over a raw table is masked for analyst by the raw policy. Raw has no
 row filter yet, because no raw table carries `classified=true`: a filter there
 would empty every raw table and every prod view over one. It goes on once a tag
