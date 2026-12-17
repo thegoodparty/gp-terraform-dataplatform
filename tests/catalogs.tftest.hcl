@@ -186,11 +186,11 @@ override_resource {
 }
 
 override_resource {
-  target          = databricks_group.role_cdc_observer
+  target          = databricks_group.role_ingest_observer
   override_during = plan
   values = {
     id           = "5555555551"
-    display_name = "cdc_observer"
+    display_name = "ingest_observer"
   }
 }
 
@@ -737,32 +737,32 @@ run "grafana_principal_has_no_rights_of_its_own" {
   }
 
   assert {
-    condition     = local.raw_catalog_grants["cdc_observer"].privileges == ["USE_CATALOG"]
-    error_message = "On the raw catalog, cdc_observer holds USE_CATALOG only."
+    condition     = local.raw_catalog_grants["ingest_observer"].privileges == ["USE_CATALOG"]
+    error_message = "On the raw catalog, ingest_observer holds USE_CATALOG only."
   }
 }
 
-run "grafana_assumes_cdc_observer_and_nobody_else_does" {
+run "only_grafana_assumes_ingest_observer" {
   command = plan
 
   assert {
     condition = toset([
-      for r in databricks_access_control_rule_set.role_cdc_observer.grant_rules : r.role
+      for r in databricks_access_control_rule_set.role_ingest_observer.grant_rules : r.role
       if contains(r.principals, "servicePrincipals/00000000-0000-0000-0000-00000000ffff")
     ]) == toset(["roles/group.assumer"])
-    error_message = "sp_grafana may assume cdc_observer, and holds no other role on the group."
+    error_message = "sp_grafana may assume ingest_observer, and holds no other role on the group."
   }
 
   assert {
     condition = alltrue([
-      for r in databricks_access_control_rule_set.role_cdc_observer.grant_rules :
+      for r in databricks_access_control_rule_set.role_ingest_observer.grant_rules :
       r.role != "roles/group.assumer" || r.principals == toset(["servicePrincipals/00000000-0000-0000-0000-00000000ffff"])
     ])
-    error_message = "Only sp_grafana may assume cdc_observer."
+    error_message = "Only sp_grafana may assume ingest_observer."
   }
 }
 
-run "cdc_observer_covers_every_connected_cdc_env" {
+run "ingest_observer_covers_every_connected_cdc_env" {
   command = plan
 
   variables {
@@ -771,7 +771,7 @@ run "cdc_observer_covers_every_connected_cdc_env" {
 
   assert {
     condition     = toset(keys(databricks_permissions.gp_api_cdc_pipeline)) == toset(["dev", "prod"])
-    error_message = "Every connected pipeline gets a CAN_VIEW entry for cdc_observer."
+    error_message = "Every connected pipeline gets a CAN_VIEW entry for ingest_observer."
   }
 
   assert {
@@ -779,23 +779,23 @@ run "cdc_observer_covers_every_connected_cdc_env" {
       for p in databricks_permissions.gp_api_cdc_pipeline :
       toset([for ac in p.access_control : ac.permission_level]) == toset(["IS_OWNER", "CAN_VIEW"])
       && length(p.access_control) == 2
-      && contains([for ac in p.access_control : ac.group_name if ac.permission_level == "CAN_VIEW"], "cdc_observer")
+      && contains([for ac in p.access_control : ac.group_name if ac.permission_level == "CAN_VIEW"], "ingest_observer")
     ])
-    error_message = "Each CDC pipeline ACL is the owner plus cdc_observer's CAN_VIEW."
+    error_message = "Each CDC pipeline ACL is the owner plus ingest_observer's CAN_VIEW."
   }
 
   assert {
-    condition     = databricks_grant.gp_api_cdc_observer_event_log["prod"].table == "raw.gp_api.gp_api_cdc_event_log" && databricks_grant.gp_api_cdc_observer_event_log["dev"].table == "raw.gp_api_dev.gp_api_cdc_event_log"
+    condition     = databricks_grant.gp_api_cdc_ingest_observer_event_log["prod"].table == "raw.gp_api.gp_api_cdc_event_log" && databricks_grant.gp_api_cdc_ingest_observer_event_log["dev"].table == "raw.gp_api_dev.gp_api_cdc_event_log"
     error_message = "SELECT is on each env's event log table."
   }
 
   assert {
-    condition     = alltrue([for g in databricks_grant.gp_api_cdc_observer_event_log : g.privileges == toset(["SELECT"]) && g.principal == "cdc_observer"]) && alltrue([for g in databricks_grant.gp_api_cdc_observer_schema : g.privileges == toset(["USE_SCHEMA"]) && g.principal == "cdc_observer"])
-    error_message = "cdc_observer holds SELECT on the event log table and USE_SCHEMA on the schema, and nothing else."
+    condition     = alltrue([for g in databricks_grant.gp_api_cdc_ingest_observer_event_log : g.privileges == toset(["SELECT"]) && g.principal == "ingest_observer"]) && alltrue([for g in databricks_grant.gp_api_cdc_ingest_observer_schema : g.privileges == toset(["USE_SCHEMA"]) && g.principal == "ingest_observer"])
+    error_message = "ingest_observer holds SELECT on the event log table and USE_SCHEMA on the schema, and nothing else."
   }
 }
 
-run "cdc_observer_has_nothing_before_an_env_is_connected" {
+run "ingest_observer_has_nothing_before_an_env_is_connected" {
   command = plan
 
   variables {
@@ -803,7 +803,7 @@ run "cdc_observer_has_nothing_before_an_env_is_connected" {
   }
 
   assert {
-    condition     = length(databricks_permissions.gp_api_cdc_pipeline) == 0 && length(databricks_grant.gp_api_cdc_observer_event_log) == 0 && length(databricks_grant.gp_api_cdc_observer_schema) == 0
+    condition     = length(databricks_permissions.gp_api_cdc_pipeline) == 0 && length(databricks_grant.gp_api_cdc_ingest_observer_event_log) == 0 && length(databricks_grant.gp_api_cdc_ingest_observer_schema) == 0
     error_message = "No pipeline or event log table exists yet, so no grant is made."
   }
 }

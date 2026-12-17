@@ -172,9 +172,9 @@ output "vpc_ecs_jobs" {
   }
 }
 
-output "grafana_role_group_ids" {
-  description = "Account group id of each role sp_grafana assumes. Each Grafana data source sends one as assume_group in its OAuth token request."
+output "machine_role_group_ids" {
+  description = "Account group id of each role a machine actor assumes. A client sends one as assume_group in its OAuth token request."
   value = {
-    cdc_observer = databricks_group.role_cdc_observer.id
+    ingest_observer = databricks_group.role_ingest_observer.id
   }
 }

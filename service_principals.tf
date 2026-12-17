@@ -228,12 +228,11 @@ resource "databricks_service_principal_federation_policy" "github_action_ci" {
   }
 }
 
-# Grafana's one service principal (one principal per machine actor). It holds
-# no grant and no group membership of its own: every right comes from a role it
+# Grafana's one service principal (one principal per machine actor). It holds no
+# grant and no group membership of its own: it acts only through the roles it
 # assumes, by adding assume_group=<role group id> to its OAuth token request.
-# Each Grafana data source names one role. The roles and the Assume grants are
-# in grafana_roles.tf. An account admin creates its OAuth M2M secret by hand
-# and stores it only in Grafana; see README.
+# Each Grafana data source names one role. An account admin creates its OAuth
+# M2M secret by hand and stores it only in Grafana; see README.
 resource "databricks_service_principal" "grafana" {
   provider     = databricks.account
   display_name = "sp_grafana"
@@ -249,4 +248,11 @@ resource "databricks_mws_permission_assignment" "grafana" {
   workspace_id = var.workspace_id
   principal_id = databricks_service_principal.grafana.id
   permissions  = ["USER"]
+}
+
+# The roles (roles.tf) each actor may assume. Grafana alerts on ingest health.
+locals {
+  ingest_observer_assumers = [
+    databricks_service_principal.grafana.acl_principal_id,
+  ]
 }
