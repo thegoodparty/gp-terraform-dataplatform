@@ -147,6 +147,10 @@ override_resource {
 }
 
 override_resource {
+  target = databricks_entity_tag_assignment.pseudonym_salt_classified
+}
+
+override_resource {
   target = databricks_job.hubspot_lakeflow
 }
 

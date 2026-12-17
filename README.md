@@ -66,11 +66,15 @@ holds `SELECT` across all of `goodparty_data_catalog` and Unity Catalog has no
 `DENY`, so a raw schema inside prod would be readable by every masked reader.
 Someone who needs raw in the clear reads it as `pii_viewer` or `transformer`.
 
-Raw tables carry tags, but nothing attaches a policy to that catalog yet, so raw
-is held by its grants alone. That matters for the next step: once a dbt view in
-prod reads a raw table, Unity Catalog evaluates the policy on the table
-underneath the view, and there is none, so the view would carry no mask. Nothing
-reads raw from prod today.
+Raw tables carry tags, and `policies_raw_dev.tf` attaches the two column masks
+to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
+in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
+dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
+read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
+prod view over a raw table is masked for analyst by the raw policy. Raw has no
+row filter yet, because no raw table carries `classified=true`: a filter there
+would empty every raw table and every prod view over one. It goes on once a tag
+job classifies raw tables.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -90,11 +94,11 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. No policy attaches to `dev` yet, so unlike
-prod, nothing masks a relation built there. That is bounded by the grants: the
-`ci_<pr>` schemas are built under the principal that can already read raw, and a
-person's ordinary dev work is masked only where it reads prod through deferral.
-Elevated work goes in a `pii_<user>` schema that only `pii_viewer` can read.
+the latter created by dbt Cloud. dev carries both masks for `account users`,
+excepting only `pii_viewer`, so a tagged table built or copied there is masked
+the same way. dev's row filter stays off with raw's, because a dev model over an
+unclassified raw table would inherit no `classified` tag and read as empty. Elevated work goes in a `pii_<user>`
+schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
@@ -102,16 +106,13 @@ than as individual blocks, so who reaches raw is a list a reviewer can read.
 on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
-**The masks do not reach raw yet.** A policy is scoped to one catalog, and
-`policies.tf` attaches the analyst masks and the row filter to
-`goodparty_data_catalog` only. The blocker is the governance functions: dbt
-builds them into `<target catalog>.<target schema>` on a non-prod target, so
-there is no `dev.governance` or `raw.governance` schema for a policy to name,
-and the function name has to resolve in the catalog the policy is attached to.
-Until that is settled, raw is protected by its grants alone. Give the governance
-models a fixed `database` and `schema` for every target, add the matching schema
-and grants to `raw`, and attach the masks there. Do not point a prod view at a
-raw table before then.
+**One set of governance functions serves every catalog.** The raw and dev
+policies use `goodparty_data_catalog.governance.pseudonym`, `redact` and
+`no_rows`, the same functions as prod. A policy may use a function in another
+catalog, and the reader needs no grant on that catalog: a test with
+throwaway catalogs masked correctly through a view and on direct reads, for a
+reader holding nothing on the function's catalog. One copy means a value
+hashes alike everywhere and nothing can drift.
 
 ### Migration order
 
@@ -472,16 +473,19 @@ Two ways out, and the choice is deliberate:
    More moving parts, and `open` does not propagate, so the exemption stays local
    to the object it is set on.
 
-Neither is applied. The policies were added with the salt untagged, because the
-tag is a classification decision rather than a consequence of the policy shape.
-The masking verification measures `length(governance.pseudonym(...))` first,
-before any other check, and it is what forces this decision.
+Option 1 is applied. The tag was set by hand on 2026-11-24, after the masking
+verification below, and `governance.tf` now manages it as
+`databricks_entity_tag_assignment.pseudonym_salt_classified`, so a later change
+cannot drop it silently. With the tag on, `system.query.history` showed no
+`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY` error from 2026-12-03 to
+2026-12-17, while masked prod readers ran queries that read the salt. The raw and
+dev masks call the same function, so they rely on the same tag.
 
 Both options open the salt to every masked reader, because lifting the row
 filter lifts it for direct selects too, and a salt with a list of candidate
-emails reverses every identifier hash. The masking verification confirmed the
-failure: identifier columns on `gp_api_voters` error for analyst with
-`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
+emails reverses every identifier hash. Before the tag, the masking
+verification saw the failure: identifier columns on `gp_api_voters` errored for
+analyst with `UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
 closed is to hold it as a Unity Catalog secret, read by a Python UDF that declares
 it in a `SECRETS` clause and so reads it with the function owner's rights. Callers
 then need only `EXECUTE`, and a SQL wrapper over that UDF is what the policy

@@ -15,11 +15,8 @@
 # to set up ingestion pipelines, so they read the marts masked too, apart from
 # the ones who are also data engineers and so excepted below.
 #
-# pii_services and ingestor are deliberately absent from EXCEPT. The first does
-# not exist yet and arrives in the catalog split, and a policy cannot name a
-# principal that is not there. The second would be exempt from the masks on the
-# marts as well as on raw, because one catalog still holds both; its raw-only
-# exemption arrives with the raw catalog.
+# ingestor is deliberately absent from EXCEPT: it would be exempt from the masks
+# on the marts too. Its exemption is raw-only, in policies_raw_dev.tf.
 locals {
   column_mask_policies = {
     mask_identifier = {
