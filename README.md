@@ -239,8 +239,9 @@ personal data. Timestamps without time zone and enums arrive as strings.
 Terraform manages the `gp-api-cdc-<env>` secret scopes and, per connected
 env, `USE_CONNECTION` on the connection for the env's loader and
 `github-action`, `READ` on the scope for the loader, and the pipeline. The
-loaders need no OAuth secret, because a pipeline needs none. Failure emails go
-to the data engineering alert list (`DATA_ENGINEERING_CONTACT_EMAILS`).
+loaders need no OAuth secret, because a pipeline needs none. Databricks sends
+no failure notifications; alerts live in Grafana (omni's
+`replication-alerts.ts`).
 
 Stays outside Terraform, because each would put a credential in state or lives
 in Postgres:
@@ -253,10 +254,9 @@ in Postgres:
   - host: the DNS name of the NLB `gp-api-db-<env>-replication` (omni's stack
     output `databricksReplicationHost`)
   - port 5432, database `gpdb`, user `databricks_lakeflow`
-  - `trustServerCertificate` `false`, and the RDS CA bundle for us-west-2
-    (https://truststore.pki.rds.amazonaws.com/us-west-2/us-west-2-bundle.pem)
-    as `userProvidedServerCertificate`. Without the bundle the pipeline fails
-    with "PKIX path building failed".
+  - `trustServerCertificate` `true`, with no CA bundle. The certificate names
+    the RDS host, not the NLB, and the driver checks the hostname, so
+    verification against the RDS bundle fails. Traffic is still encrypted.
   - owned by `github-action`
 - the `databricks_lakeflow` replication slot (omni's `create-gp-api-cdc-slot.sh`)
 
