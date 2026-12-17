@@ -24,21 +24,8 @@ locals {
     if contains(var.gp_api_cdc_connected_envs, env)
   }
 
-  # Secret columns that never land in raw. Adding one is a one-line change here,
-  # followed by a full refresh of that table in the same update. Never list a
-  # key column: the table fails with INGESTION_GATEWAY_KEY_COLUMN_NOT_SELECTED.
-  gp_api_cdc_excluded_columns = {
-    peerly_phone_list = [
-      "token",
-    ]
-    outreach_email_sender = [
-      "pending_forward_token_hash",
-    ]
-  }
-
   # Added and dropped columns and truncates re-copy the table instead of
-  # stopping it. A table object's table_configuration replaces the
-  # pipeline-level one as a whole, so every table object must repeat this.
+  # stopping it.
   gp_api_cdc_auto_full_refresh_policy = {
     enabled            = true
     min_interval_hours = 1
@@ -113,26 +100,6 @@ resource "databricks_pipeline" "gp_api_cdc" {
         source_schema       = "public"
         destination_catalog = databricks_catalog.raw.name
         destination_schema  = databricks_schema.raw_source[each.value.schema].name
-      }
-    }
-
-    dynamic "objects" {
-      for_each = local.gp_api_cdc_excluded_columns
-      content {
-        table {
-          source_catalog      = "gpdb"
-          source_schema       = "public"
-          source_table        = objects.key
-          destination_catalog = databricks_catalog.raw.name
-          destination_schema  = databricks_schema.raw_source[each.value.schema].name
-          table_configuration {
-            exclude_columns = objects.value
-            auto_full_refresh_policy {
-              enabled            = local.gp_api_cdc_auto_full_refresh_policy.enabled
-              min_interval_hours = local.gp_api_cdc_auto_full_refresh_policy.min_interval_hours
-            }
-          }
-        }
       }
     }
 

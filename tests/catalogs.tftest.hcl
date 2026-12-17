@@ -498,36 +498,17 @@ run "gp_api_cdc_dev_runs_as_its_own_loader_into_raw" {
   }
 }
 
-run "gp_api_cdc_excludes_the_secret_columns" {
+run "gp_api_cdc_loads_every_column" {
   command = plan
 
   variables {
     gp_api_cdc_connected_envs = ["dev", "prod"]
   }
 
+  # One schema object for public and no table objects, so no column is excluded.
   assert {
-    condition = local.gp_api_cdc_excluded_columns == {
-      peerly_phone_list     = ["token"]
-      outreach_email_sender = ["pending_forward_token_hash"]
-    }
-    error_message = "The excluded columns are the two secrets listed in the plan; a change here must be deliberate."
-  }
-
-  # One schema object for public, then one table object per secret table.
-  assert {
-    condition     = length(databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects) == 3
-    error_message = "One schema object and two table objects, one per table with a secret column."
-  }
-
-  # A table object's table_configuration replaces the pipeline-level one, so
-  # each must carry the auto full refresh policy or a column change stops it.
-  assert {
-    condition = alltrue([
-      for o in databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects :
-      o.table[0].table_configuration[0].auto_full_refresh_policy[0].enabled
-      if length(o.table) > 0
-    ])
-    error_message = "Every table object must repeat the auto full refresh policy."
+    condition     = length(databricks_pipeline.gp_api_cdc["prod"].ingestion_definition[0].objects) == 1
+    error_message = "The pipeline has one schema object and no table objects."
   }
 
   assert {
