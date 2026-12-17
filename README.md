@@ -271,15 +271,11 @@ Order, per env, dev first:
 3. In one sitting, run omni's slot script, then merge a PR here adding the env
    to `gp_api_cdc_connected_envs`. Aurora keeps every change for an unread slot.
 
-**Secret columns.** The publication and the Aurora role carry every column.
-`local.gp_api_cdc_excluded_columns` lists the columns the pipeline drops before
-they reach `raw`: `user.password`, `user.password_reset_token`,
-`peerly_phone_list.token` and `outreach_email_sender.pending_forward_token_hash`.
-A new secret column in gp-api is a one-line change there, plus a full refresh of
-that table in the same update. Changing the selection on a table that is already
-ingesting fails with `CANNOT_CHANGE_COLUMN_SELECTION_WITHOUT_FULL_REFRESH`
-otherwise. Never list a key column. The values still travel in the WAL stream
-and may sit in the pipeline's staging volume in the destination schema.
+**Columns.** The publication and the Aurora role carry every column, and the
+pipeline excludes none: every column of every table in `public` lands in `raw`.
+Staging views decide which columns analysts see. Tag sensitive columns on the
+dbt source so they are masked. A column added or dropped in gp-api triggers an
+automatic full refresh of that table (`auto_full_refresh_policy`).
 
 **Compute.** Serverless by default, set per environment in
 `gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
