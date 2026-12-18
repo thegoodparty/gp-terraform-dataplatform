@@ -171,3 +171,10 @@ output "vpc_ecs_jobs" {
     }
   }
 }
+
+output "machine_role_group_ids" {
+  description = "Account group id of each role a machine actor assumes. A client sends one as assume_group in its OAuth token request."
+  value = {
+    ingest_observer = databricks_group.role_ingest_observer.id
+  }
+}

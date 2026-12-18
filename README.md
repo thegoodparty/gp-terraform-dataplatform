@@ -281,6 +281,42 @@ automatic full refresh of that table (`auto_full_refresh_policy`).
 `gp_api_cdc_serverless`. Moving an environment to classic also needs a cluster
 policy (`cluster_type = dlt`, `runtime_engine = STANDARD`) on the pipeline.
 
+### Machine actors and the roles they assume
+
+An actor is who connects; a role is what may be done. Each machine actor has
+one service principal (GitHub Actions, Airflow, Grafana and so on) in
+`service_principals.tf`. A role is an account group in `roles.tf`, defined only
+by its rights, with no reference to who uses it. An actor reaches a role's
+rights by assuming it for a token, and holds no grants of its own.
+
+Machine-only roles:
+
+| Role | Rights |
+|---|---|
+| `ingest_observer` | Sees ingest health and no data. `CAN_VIEW` on each connected `gp-api-<env>-cdc` pipeline; `USE_CATALOG` on `raw`; `USE_SCHEMA` on each env's raw schema and `SELECT` on `raw.<schema>.gp_api_cdc_event_log` only; `CAN_USE` on the Serverless Starter warehouse |
+
+Who may assume each role is listed next to the actor, in
+`service_principals.tf` (`local.ingest_observer_assumers`), and applied through
+the role's rule set in `roles.tf`. An assumer is never a member, because
+membership would give a token without a role the group's rights. A new kind of
+ingest pipeline grants `ingest_observer` its view rights next to the pipeline.
+
+| Actor | Assumes |
+|---|---|
+| `sp_grafana` | `ingest_observer` |
+
+The Grafana data source (Infinity, OAuth2 client credentials):
+
+- Token URL: `https://<workspace host>/oidc/v1/token`, scope `all-apis`.
+- Client ID: `sp_grafana`'s application id. Client secret: its OAuth secret.
+- Endpoint parameter `assume_group`: the role's group id, from the Terraform
+  output `machine_role_group_ids`.
+
+Stays outside Terraform, because `databricks_service_principal_secret` records
+the value in state: an account admin creates the OAuth M2M secret for
+`sp_grafana` in the account console and stores it only in Grafana. Rotate it
+there the same way.
+
 ### gp-api Postgres federation (Lakehouse Federation)
 
 `gp_api_federation.tf` lets Databricks query gp-api's Aurora database (`gpdb`)

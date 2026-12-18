@@ -410,6 +410,12 @@ resource "databricks_permissions" "sql_warehouse_starter" {
     }
   }
 
+  # ingest_observer's event log queries run here.
+  access_control {
+    group_name       = databricks_group.role_ingest_observer.display_name
+    permission_level = "CAN_USE"
+  }
+
   # Analytics governance loop reads the two dbt tables from this warehouse.
   access_control {
     service_principal_name = databricks_service_principal.product_analytics.application_id
@@ -438,6 +444,7 @@ resource "databricks_permissions" "sql_warehouse_starter" {
   # can be asked for a group that is not yet assigned to the workspace.
   depends_on = [
     databricks_mws_permission_assignment.airflow,
+    databricks_mws_permission_assignment.role_groups,
     databricks_mws_permission_assignment.product_analytics,
     databricks_mws_permission_assignment.raw_source_ingestor,
     databricks_group.role_analyst,
@@ -719,9 +726,18 @@ locals {
     }
   }
 
+  # ingest_observer reads only ingest event log tables. USE_CATALOG is all it
+  # holds here; schema and table grants are next to each pipeline.
+  raw_catalog_grants_observability = {
+    "ingest_observer" = {
+      principal  = databricks_group.role_ingest_observer.display_name
+      privileges = ["USE_CATALOG"]
+    }
+  }
+
   # Each raw source's role: USE_CATALOG only. Owning raw.<source> carries its
   # writes, and catalog-level USE_SCHEMA would reach every raw schema.
-  raw_catalog_grants = merge(local.raw_catalog_grants_base, {
+  raw_catalog_grants = merge(local.raw_catalog_grants_base, local.raw_catalog_grants_observability, {
     for k, _ in local.raw_sources : "${k}_ingestor" => {
       principal  = databricks_group.raw_source_ingestor[k].display_name
       privileges = ["USE_CATALOG"]
@@ -780,7 +796,8 @@ resource "databricks_grants" "catalog_raw" {
   depends_on = [
     databricks_group.role_pii_viewer,
     databricks_group.role_ingestor,
-    databricks_group.role_transformer
+    databricks_group.role_transformer,
+    databricks_mws_permission_assignment.role_groups
   ]
 }
 

@@ -41,6 +41,19 @@ resource "databricks_group" "role_ingestor" {
   }
 }
 
+# Reads the health of ingestion: the state of ingest pipelines and their event
+# logs, and no data table. Who assumes it is decided by the actor
+# (service_principals.tf), not here. Grants are next to what they cover
+# (gp_api_cdc.tf, permissions.tf).
+resource "databricks_group" "role_ingest_observer" {
+  provider     = databricks.account
+  display_name = "ingest_observer"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "databricks_group" "role_admin" {
   provider     = databricks.account
   display_name = "admin"
@@ -136,6 +149,8 @@ resource "databricks_mws_permission_assignment" "role_groups" {
     transformer = databricks_group.role_transformer.id
     ingestor    = databricks_group.role_ingestor.id
     admin       = databricks_group.role_admin.id
+
+    ingest_observer = databricks_group.role_ingest_observer.id
   }
   provider     = databricks.account
   workspace_id = var.workspace_id
@@ -149,4 +164,25 @@ resource "databricks_mws_permission_assignment" "staff" {
   workspace_id = var.workspace_id
   principal_id = databricks_group.staff.id
   permissions  = ["USER"]
+}
+
+# Unlike the roles above, Assume on ingest_observer is managed here, because only
+# machine actors assume it and none requests it through sheriff, so no live grant
+# can be overwritten. Authoritative: github-action manages the group, and only
+# the actors in local.ingest_observer_assumers may assume it. An assumer is never
+# a member, because membership would give a token without a role the group's
+# rights.
+resource "databricks_access_control_rule_set" "role_ingest_observer" {
+  provider = databricks.account
+  name     = "accounts/${var.databricks_account_id}/groups/${databricks_group.role_ingest_observer.id}/ruleSets/default"
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/group.manager"
+  }
+
+  grant_rules {
+    principals = local.ingest_observer_assumers
+    role       = "roles/group.assumer"
+  }
 }
