@@ -40,9 +40,8 @@ locals {
     resident_quotes = {
       comment = "Resident quotes for the Serve welcome map: real comments, their glosses and districts, and synthetic fallbacks. Verbatim comments can name a speaker or their address."
     }
-    # Anthropic Admin API analytics, loaded by sp_anthropic_loader with no job until its connection is approved.
     anthropic = {
-      comment = "Anthropic Admin API analytics: API cost, usage, user and summary reports"
+      comment = "Claude Enterprise Analytics feeds landed by the Astro loader"
     }
   }
 }
