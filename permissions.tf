@@ -884,6 +884,10 @@ locals {
       principal  = databricks_group.raw_source_ingestor["ddhq"].display_name
       privileges = ["CREATE_EXTERNAL_METADATA"]
     }
+    "techspeed_ingestor" = {
+      principal  = databricks_group.raw_source_ingestor["techspeed"].display_name
+      privileges = ["CREATE_EXTERNAL_METADATA"]
+    }
   }
 }
 

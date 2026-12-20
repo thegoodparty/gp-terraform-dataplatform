@@ -35,6 +35,9 @@ locals {
     ddhq = {
       comment = "DDHQ election results CSVs from the shared Google Drive folder"
     }
+    techspeed = {
+      comment = "TechSpeed candidate exports as native Google Sheets from the shared Google Drive folder"
+    }
     # Loaded by hand, as admin, from the analyst tooling that gathers and
     # glosses the quotes; the loader has no job yet.
     resident_quotes = {
