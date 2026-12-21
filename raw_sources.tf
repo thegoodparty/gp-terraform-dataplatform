@@ -1,11 +1,13 @@
 # =============================================================================
-# Raw sources: one role, one service principal and one schema per source
+# Raw sources: one ingestor role and schema per source, with its own loader or
+# shared actor
 # =============================================================================
-# Each source in raw has one writer. <source>_ingestor owns raw.<source>, and
-# sp_<source>_loader is its only direct member and the identity the loading job
-# runs as. The role holds USE_CATALOG on raw and nothing more at catalog level,
-# so a source cannot reach another source's schema. Adding a source is an entry
-# here.
+# Each source in raw has one writer role, <source>_ingestor, which owns
+# raw.<source>. By default its only direct member is sp_<source>_loader; a
+# source with loader = "lakeflow" instead shares sp_lakeflow, which joins that
+# source's ingestor group. The role holds USE_CATALOG on raw and nothing more at
+# catalog level, so a source cannot reach another source's schema. Adding a
+# source is an entry here.
 #
 # Neither role is in ingestor, which writes every raw schema; the sources still
 # on ingestor move here one at a time.
@@ -35,6 +37,10 @@ locals {
     ddhq = {
       comment = "DDHQ election results CSVs from the shared Google Drive folder"
     }
+    techspeed = {
+      comment = "TechSpeed candidate exports as native Google Sheets from the shared Google Drive folder"
+      loader  = "lakeflow"
+    }
     # Loaded by hand, as admin, from the analyst tooling that gathers and
     # glosses the quotes; the loader has no job yet.
     resident_quotes = {
@@ -43,6 +49,15 @@ locals {
     anthropic = {
       comment = "Claude Enterprise Analytics feeds landed by the Astro loader"
     }
+  }
+}
+
+locals {
+  raw_sources_own_loader = {
+    for k, v in local.raw_sources : k => v if try(v.loader, "own") != "lakeflow"
+  }
+  raw_sources_lakeflow = {
+    for k, v in local.raw_sources : k => v if try(v.loader, "own") == "lakeflow"
   }
 }
 
@@ -65,7 +80,7 @@ resource "databricks_mws_permission_assignment" "raw_source_ingestor" {
 }
 
 resource "databricks_service_principal" "raw_source_loader" {
-  for_each     = local.raw_sources
+  for_each     = local.raw_sources_own_loader
   provider     = databricks.account
   display_name = "sp_${each.key}_loader"
 
@@ -75,7 +90,7 @@ resource "databricks_service_principal" "raw_source_loader" {
 }
 
 resource "databricks_mws_permission_assignment" "raw_source_loader" {
-  for_each     = local.raw_sources
+  for_each     = local.raw_sources_own_loader
   provider     = databricks.account
   workspace_id = var.workspace_id
   principal_id = databricks_service_principal.raw_source_loader[each.key].id
@@ -83,10 +98,35 @@ resource "databricks_mws_permission_assignment" "raw_source_loader" {
 }
 
 resource "databricks_group_member" "raw_source_loader" {
-  for_each  = local.raw_sources
+  for_each  = local.raw_sources_own_loader
   provider  = databricks.account
   group_id  = databricks_group.raw_source_ingestor[each.key].id
   member_id = databricks_service_principal.raw_source_loader[each.key].id
+}
+
+# Shared loader for tools that use one service principal across sources. The
+# source's ingestor group still scopes its access to that source alone.
+resource "databricks_service_principal" "lakeflow" {
+  provider     = databricks.account
+  display_name = "sp_lakeflow"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "databricks_mws_permission_assignment" "lakeflow" {
+  provider     = databricks.account
+  workspace_id = var.workspace_id
+  principal_id = databricks_service_principal.lakeflow.id
+  permissions  = ["USER"]
+}
+
+resource "databricks_group_member" "lakeflow_in_raw_source_ingestor" {
+  for_each  = local.raw_sources_lakeflow
+  provider  = databricks.account
+  group_id  = databricks_group.raw_source_ingestor[each.key].id
+  member_id = databricks_service_principal.lakeflow.id
 }
 
 # The admin role, not the admin group: fixing or reloading a source's data takes
@@ -162,9 +202,24 @@ moved {
 # CI sets a pipeline's run_as to a loader, which needs the User role on it. The
 # rule set is authoritative, so it keeps the creator's Manager role too.
 resource "databricks_access_control_rule_set" "raw_source_loader" {
-  for_each = local.raw_sources
+  for_each = local.raw_sources_own_loader
   provider = databricks.account
   name     = "accounts/${var.databricks_account_id}/servicePrincipals/${databricks_service_principal.raw_source_loader[each.key].application_id}/ruleSets/default"
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.manager"
+  }
+
+  grant_rules {
+    principals = [data.databricks_service_principal.github_action.acl_principal_id]
+    role       = "roles/servicePrincipal.user"
+  }
+}
+
+resource "databricks_access_control_rule_set" "lakeflow" {
+  provider = databricks.account
+  name     = "accounts/${var.databricks_account_id}/servicePrincipals/${databricks_service_principal.lakeflow.application_id}/ruleSets/default"
 
   grant_rules {
     principals = [data.databricks_service_principal.github_action.acl_principal_id]

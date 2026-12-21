@@ -176,6 +176,15 @@ override_resource {
 }
 
 override_resource {
+  target          = databricks_service_principal.lakeflow
+  override_during = plan
+  values = {
+    id             = "4444444448"
+    application_id = "00000000-0000-0000-0000-000000001111"
+  }
+}
+
+override_resource {
   target          = databricks_service_principal.grafana
   override_during = plan
   values = {
@@ -380,8 +389,8 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq", "gp_api_dev", "gp_api", "resident_quotes", "anthropic"])
-    error_message = "amplitude, hubspot, ballotready, ddhq, gp_api_dev, gp_api, resident_quotes and anthropic are the per-source schemas; a change here is a new source or a removed one."
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq", "techspeed", "gp_api_dev", "gp_api", "resident_quotes", "anthropic"])
+    error_message = "amplitude, hubspot, ballotready, ddhq, techspeed, gp_api_dev, gp_api, resident_quotes and anthropic are the per-source schemas; a change here is a new source or a removed one."
   }
 }
 
@@ -700,6 +709,92 @@ run "airflow_reads_in_the_clear_as_pii_viewer" {
   assert {
     condition     = contains(local.policy_except_principals, databricks_group.role_pii_viewer.display_name)
     error_message = "pii_viewer must stay excepted from the masks, or this membership exempts nothing."
+  }
+}
+
+run "the_techspeed_pipeline_runs_as_its_loader" {
+  command = plan
+
+  assert {
+    condition     = databricks_pipeline.techspeed_gdrive.run_as[0].service_principal_name == "00000000-0000-0000-0000-000000001111"
+    error_message = "The TechSpeed pipeline runs as sp_lakeflow, not as a person, the shared ingestor or another source's loader."
+  }
+
+  assert {
+    condition     = databricks_pipeline.techspeed_gdrive.catalog == "raw" && databricks_pipeline.techspeed_gdrive.schema == "techspeed"
+    error_message = "The TechSpeed pipeline writes raw.techspeed."
+  }
+
+  assert {
+    condition     = databricks_job.techspeed_gdrive.run_as[0].service_principal_name == "00000000-0000-0000-0000-000000001111"
+    error_message = "The job that starts the pipeline runs as sp_lakeflow, not as a person or another source's loader."
+  }
+
+  assert {
+    condition     = [for a in databricks_permissions.techspeed_gdrive_job.access_control : a.permission_level if a.service_principal_name == data.databricks_service_principal.github_action.application_id] == ["IS_OWNER"]
+    error_message = "github-action owns the TechSpeed job, not a person."
+  }
+
+  assert {
+    condition = databricks_grant.techspeed_gdrive_connection.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection.principal == "00000000-0000-0000-0000-000000001111" && databricks_grant.techspeed_gdrive_connection.privileges == toset(["USE_CONNECTION"])
+    error_message = "The shared loader gets USE_CONNECTION on the TechSpeed connection, and nothing more."
+  }
+
+  assert {
+    condition = databricks_grant.techspeed_gdrive_connection_github_action.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection_github_action.principal == data.databricks_service_principal.github_action.application_id && databricks_grant.techspeed_gdrive_connection_github_action.privileges == toset(["USE_CONNECTION"])
+    error_message = "github-action gets USE_CONNECTION on the TechSpeed connection, and nothing more."
+  }
+
+  assert {
+    condition     = contains(local.metastore_grants["techspeed_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
+    error_message = "The TechSpeed pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+
+  assert {
+    condition     = contains(keys(databricks_service_principal.raw_source_loader), "techspeed") == false
+    error_message = "A shared-Lakeflow source has no own loader service principal."
+  }
+
+  assert {
+    condition     = contains(keys(databricks_group_member.raw_source_loader), "techspeed") == false && databricks_group_member.lakeflow_in_raw_source_ingestor["techspeed"].member_id == databricks_service_principal.lakeflow.id
+    error_message = "The shared-Lakeflow source joins sp_lakeflow to its ingestor instead of an own-loader membership."
+  }
+}
+
+run "the_techspeed_sheet_stays_paused_and_incremental" {
+  command = plan
+
+  assert {
+    condition     = databricks_job.techspeed_gdrive.schedule[0].pause_status == "PAUSED"
+    error_message = "The TechSpeed scheduled job is on release hold until the preflight and validation gates pass."
+  }
+
+  assert {
+    condition     = databricks_job.techspeed_gdrive.task[0].pipeline_task[0].full_refresh == false
+    error_message = "The TechSpeed pipeline is incremental: each dated Sheet is read once."
+  }
+
+  assert {
+    condition     = length(databricks_pipeline.techspeed_gdrive.ingestion_definition[0].objects) == 1
+    error_message = "The TechSpeed pipeline has one destination table object."
+  }
+
+  assert {
+    condition = alltrue([
+      for o in databricks_pipeline.techspeed_gdrive.ingestion_definition[0].objects :
+      o.table[0].destination_catalog == "raw"
+      && o.table[0].destination_schema == "techspeed"
+      && o.table[0].destination_table == "candidates"
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format == "EXCEL"
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].schema_evolution_mode == "NONE"
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].infer_column_types == false
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].rescued_data_column == "_rescued_data"
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options["headerRows"] == "1"
+      && !contains(keys(o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options), "dataAddress")
+      && length(o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].file_filters) == 1
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].file_filters[0].path_filter == "candidates_202611*_clean_utf8_nobom"
+    ])
+    error_message = "The TechSpeed Sheet read is restricted to the connector-verified November native filenames with the audited EXCEL options."
   }
 }
 
