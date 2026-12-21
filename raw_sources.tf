@@ -43,6 +43,9 @@ locals {
     resident_quotes = {
       comment = "Resident quotes for the Serve welcome map: real comments, their glosses and districts, and synthetic fallbacks. Verbatim comments can name a speaker or their address."
     }
+    anthropic = {
+      comment = "Claude Enterprise Analytics feeds landed by the Astro loader"
+    }
   }
 }
 

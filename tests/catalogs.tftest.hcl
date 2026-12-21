@@ -389,8 +389,8 @@ run "each_raw_source_has_one_writer_and_reaches_no_further" {
   }
 
   assert {
-    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq", "techspeed", "gp_api_dev", "gp_api", "resident_quotes"])
-    error_message = "amplitude, hubspot, ballotready, ddhq, techspeed, gp_api_dev, gp_api and resident_quotes are the per-source schemas; a change here is a new source or a removed one."
+    condition     = toset(keys(local.raw_sources)) == toset(["amplitude", "hubspot", "ballotready", "ddhq", "techspeed", "gp_api_dev", "gp_api", "resident_quotes", "anthropic"])
+    error_message = "amplitude, hubspot, ballotready, ddhq, techspeed, gp_api_dev, gp_api, resident_quotes and anthropic are the per-source schemas; a change here is a new source or a removed one."
   }
 }
 
