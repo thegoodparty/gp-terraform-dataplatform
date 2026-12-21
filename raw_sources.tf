@@ -129,8 +129,8 @@ resource "databricks_group_member" "lakeflow_in_raw_source_ingestor" {
   member_id = databricks_service_principal.lakeflow.id
 }
 
-# The admin role, not the admin group: fixing or reloading a source's data takes
-# elevation, so no platform admin holds standing write on a source schema.
+# The admin role, not the admin group: fixing or reloading a source's data goes
+# through the admin role, the one role with every right (roles.tf).
 resource "databricks_group_member" "admin_in_raw_source_ingestor" {
   for_each  = local.raw_sources
   provider  = databricks.account

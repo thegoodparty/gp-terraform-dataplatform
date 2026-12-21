@@ -64,20 +64,25 @@ Terraform configuration for managing the Good Party data infrastructure:
 the sources the pipelines produce. It is a separate catalog because `analyst`
 holds `SELECT` across all of `goodparty_data_catalog` and Unity Catalog has no
 `DENY`, so a raw schema inside prod would be readable by every masked reader.
-Someone who needs raw in the clear reads it as `pii_viewer` or `transformer`.
+Someone who needs raw in the clear reads it as `pii_viewer`, `transformer` or
+`admin`.
 
-Raw tables carry tags, but nothing attaches a policy to that catalog yet, so raw
-is held by its grants alone. That matters for the next step: once a dbt view in
-prod reads a raw table, Unity Catalog evaluates the policy on the table
-underneath the view, and there is none, so the view would carry no mask. Nothing
-reads raw from prod today.
+Raw tables carry tags, and `policies_raw_dev.tf` attaches the two column masks
+to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
+in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
+dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
+read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
+prod view over a raw table is masked for analyst by the raw policy. Raw has no
+row filter yet, because no raw table carries `classified=true`: a filter there
+would empty every raw table and every prod view over one. It goes on once a tag
+job classifies raw tables.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
 `sp_<source>_loader`, that is the role's only direct member and the identity the
 loading job runs as. The role holds `USE_CATALOG` on raw and nothing more, so it
 reaches no other source's schema, and the `admin` role is nested in it, so fixing
-or reloading a source takes elevation. Adding a source is an entry in `local.raw_sources`; the
+or reloading a source goes through `admin`. Adding a source is an entry in `local.raw_sources`; the
 loader's OAuth secret is minted by hand in the account console, never in
 Terraform. `amplitude` and `hubspot` are the first two, and their Lakeflow pipelines
 and the jobs that start them (`hubspot_lakeflow.tf`, `amplitude.tf`) run as
@@ -90,11 +95,11 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. No policy attaches to `dev` yet, so unlike
-prod, nothing masks a relation built there. That is bounded by the grants: the
-`ci_<pr>` schemas are built under the principal that can already read raw, and a
-person's ordinary dev work is masked only where it reads prod through deferral.
-Elevated work goes in a `pii_<user>` schema that only `pii_viewer` can read.
+the latter created by dbt Cloud. dev carries both masks for `account users`,
+excepting only `pii_viewer`, so a tagged table built or copied there is masked
+the same way. dev's row filter stays off with raw's, because a dev model over an
+unclassified raw table would inherit no `classified` tag and read as empty. Elevated work goes in a `pii_<user>`
+schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
@@ -102,16 +107,13 @@ than as individual blocks, so who reaches raw is a list a reviewer can read.
 on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
-**The masks do not reach raw yet.** A policy is scoped to one catalog, and
-`policies.tf` attaches the analyst masks and the row filter to
-`goodparty_data_catalog` only. The blocker is the governance functions: dbt
-builds them into `<target catalog>.<target schema>` on a non-prod target, so
-there is no `dev.governance` or `raw.governance` schema for a policy to name,
-and the function name has to resolve in the catalog the policy is attached to.
-Until that is settled, raw is protected by its grants alone. Give the governance
-models a fixed `database` and `schema` for every target, add the matching schema
-and grants to `raw`, and attach the masks there. Do not point a prod view at a
-raw table before then.
+**One set of governance functions serves every catalog.** The raw and dev
+policies use `goodparty_data_catalog.governance.pseudonym`, `redact` and
+`no_rows`, the same functions as prod. A policy may use a function in another
+catalog, and the reader needs no grant on that catalog: a test with
+throwaway catalogs masked correctly through a view and on direct reads, for a
+reader holding nothing on the function's catalog. One copy means a value
+hashes alike everywhere and nothing can drift.
 
 ### Migration order
 
@@ -475,9 +477,10 @@ Two rules about that table:
 - **Its `classified` tag is the open question below, not a settled rule.** An
   earlier version of this section said "never tag it `classified`" on the grounds
   that it "must stay closed to every masked principal". That reason is already
-  untrue: analyst holds catalog-wide `SELECT` and `USE_SCHEMA`, so analyst can
-  read this table directly today whatever its tags say. Treat the tag as a
-  decision waiting on the masking verification, described next.
+  untrue as a reason: while the salt was untagged, analyst's catalog-wide
+  `SELECT` reached it but the row filter returned no rows. It is now tagged
+  (below), so analyst can read it directly. That is a known exposure, not a
+  settled rule.
 
 **The salt table versus the unclassified row filter. Read this before trusting a
 masked read.**
@@ -485,10 +488,11 @@ masked read.**
 `pseudonym` reads `governance.pseudonym_salt` in a subquery. Unity Catalog checks
 access to a table read inside a function against the function's owner, but
 evaluates policies against the **querying user**. `closed_until_classified`
-applies to every table in the catalog that does not carry `classified = true`,
-and the salt table carries no tags. So for an `analyst` session the subquery is
-filtered to no rows and `pseudonym` returns null for every input, silently: no
-error, and every join on a hashed email stops matching.
+applies to every table in the catalog that does not carry `classified = true`.
+Without that tag on the salt table, the subquery is filtered to no rows for an
+`analyst` session and `pseudonym` returns null for every input, silently: no
+error, and every join on a hashed email stops matching. The tag is on now; see
+below.
 
 Note which way the filter runs. The row filter is
 `not has_tag_value('classified', 'true')`, so `classified = true` is what
@@ -508,16 +512,23 @@ Two ways out, and the choice is deliberate:
    More moving parts, and `open` does not propagate, so the exemption stays local
    to the object it is set on.
 
-Neither is applied. The policies were added with the salt untagged, because the
-tag is a classification decision rather than a consequence of the policy shape.
-The masking verification measures `length(governance.pseudonym(...))` first,
-before any other check, and it is what forces this decision.
+Option 1 is applied. The tag was set by hand on 2026-11-24, after the masking
+verification below, and `governance.tf` now manages it as
+`databricks_entity_tag_assignment.pseudonym_salt_classified`, so a later change
+cannot drop it silently. With the tag on, `system.query.history` showed no
+`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY` error from 2026-12-03 to
+2026-12-17, while masked prod readers ran queries that read the salt. The raw and
+dev masks call the same function, so they rely on the same tag.
+
+**This is a known exposure.** The tag lifts the filter for direct selects too, so
+every masked reader can read the salt today, and with it reverse identifier
+hashes. It stays until the salt moves out of analyst's reach, as described next.
 
 Both options open the salt to every masked reader, because lifting the row
 filter lifts it for direct selects too, and a salt with a list of candidate
-emails reverses every identifier hash. The masking verification confirmed the
-failure: identifier columns on `gp_api_voters` error for analyst with
-`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
+emails reverses every identifier hash. Before the tag, the masking
+verification saw the failure: identifier columns on `gp_api_voters` errored for
+analyst with `UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
 closed is to hold it as a Unity Catalog secret, read by a Python UDF that declares
 it in a `SECRETS` clause and so reads it with the function owner's rights. Callers
 then need only `EXECUTE`, and a SQL wrapper over that UDF is what the policy
@@ -539,20 +550,42 @@ tagged `sensitive = identifier` through `governance.pseudonym`, and
 `closed_until_classified`, is a row filter: a table that does not carry
 `classified = true` returns no rows.
 
-Each names `analyst` in `TO` and `pii_viewer` in `EXCEPT`. The four higher roles
-are nested inside `analyst`, so its reach is all five; `EXCEPT pii_viewer` takes
-`pii_viewer` and the `transformer` nested inside it back out. `pii_services` and
-`ingestor` are deliberately not exempt here: `pii_services` does not exist yet,
-and an `ingestor` exemption on this catalog would cover the marts as well as
-raw. Both arrive in the catalog split.
+Each names `analyst` in `TO` and `pii_viewer` in `EXCEPT`. The roles nest like
+this (`roles.tf`):
+
+```
+admin -> transformer -> pii_viewer -> analyst
+      -> ingestor    -> analyst
+```
+
+So `analyst`'s reach is all five, and `EXCEPT pii_viewer` takes back out
+`pii_viewer`, the `transformer` nested in it and the `admin` nested in that.
+`admin` therefore reads everything in the clear and writes everywhere.
+
+Who reaches the higher roles:
+
+| Who | `pii_viewer` | `transformer` | `admin` |
+|---|---|---|---|
+| `data-engineers` | through `admin` | through `admin` | always: Assume, no approval |
+| other staff | `/breakglass` (sheriff), approved by a data engineer | not eligible | not eligible |
+
+`admin`'s rule set is in Terraform (`roles.tf`). It names the `data-engineers`
+group as assumer, never a person, and group members are managed in the console.
+`sheriff-databricks` stays a manager, for when data engineers elevate to `admin`
+through `/breakglass`. Until then sheriff does not offer `admin`, because an
+apply would remove any per-person grant it wrote.
+`pii_viewer`'s and `transformer`'s rule sets stay out of Terraform, because
+sheriff writes per-person Assume grants into them.
+`ingestor` is deliberately not exempt here: it reads prod masked, and its
+exemption is raw-only (`policies_raw_dev.tf`), so its merges see clear keys.
 
 **The first members are the platform admins.** `admin group` sits in `ingestor`
 so its members can set up ingestion pipelines that write raw, and `ingestor` is
 nested in `analyst`, so every policy here applies to them, `github-action`
 included. A table nobody has classified returns them no rows, and that is most
-of the catalog today, so an empty admin query is not missing data. Identifier
-columns error rather than hash until the salt is read through a secret (above).
-An admin who needs clear values on prod needs `pii_viewer` as well.
+of the catalog today, so an empty admin query is not missing data. A member of
+`admin group` who needs clear values on prod needs the `admin` role or
+`pii_viewer` as well.
 
 **The order matters, and it is a hard order.** The functions must exist before
 the policies are created, because a policy names one and a missing function

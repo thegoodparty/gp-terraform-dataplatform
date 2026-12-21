@@ -183,10 +183,12 @@ resource "databricks_mws_permission_assignment" "delegate" {
 }
 
 # sheriff, the Slack /breakglass tool, grants and removes Assume on the
-# pii_viewer, transformer and admin roles through this SP. Its only right is
-# roles/group.manager on those three groups, which an account admin grants by
-# hand: group rule sets stay out of Terraform so an apply never reverts a live
-# Assume grant. The workspace assignment is for SCIM reads (who is asking, and
+# pii_viewer and transformer roles through this SP. Its only right is
+# roles/group.manager on the three role groups. On pii_viewer and transformer
+# an account admin grants it by hand, so those rule sets stay out of Terraform
+# and an apply never reverts a live Assume grant. On admin it is in Terraform
+# (roles.tf), kept for when data engineers elevate through sheriff; for now
+# they always hold Assume on admin and sheriff does not offer it. The workspace assignment is for SCIM reads (who is asking, and
 # their groups); it holds no data privileges.
 resource "databricks_service_principal" "sheriff" {
   provider     = databricks.account

@@ -17,11 +17,9 @@ resource "databricks_catalog" "main" {
 # Everything a loader writes, and nothing dbt builds. Held apart from the prod
 # catalog because analyst holds SELECT on the whole of prod and Unity Catalog has
 # no DENY, so a raw schema inside it would be readable by every masked reader.
-# Raw tables carry tags, but no policy attaches to them yet: the masking
-# functions live in the prod catalog's governance schema, and a policy's function
-# has to resolve in the catalog the policy is on. So raw is held by its grants
-# alone today, and a view over raw would carry no mask from the table beneath it.
-# README says what closing that needs.
+# Raw carries the column masks for everyone but the clear readers
+# (policies_raw_dev.tf), using the prod governance functions, so a prod
+# view over a raw table is masked by the policy on the table beneath it.
 resource "databricks_catalog" "raw" {
   name           = "raw"
   comment        = "Loader output (Airbyte, the L2 loads, pipeline sources). Read in the clear only by the roles that must."
@@ -46,7 +44,7 @@ resource "databricks_catalog" "raw" {
 # schemas dbt creates per user and per pull request stop accumulating in prod.
 resource "databricks_catalog" "dev" {
   name           = "dev"
-  comment        = "Personal dev schemas and CI builds. No policy attaches here yet, so grants alone bound what they hold."
+  comment        = "Personal dev schemas and CI builds. Masked like raw and prod for everyone but the clear readers."
   isolation_mode = "OPEN"
   storage_root   = "${var.catalog_storage_bucket}/dev"
 
