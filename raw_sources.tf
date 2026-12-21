@@ -1,5 +1,6 @@
 # =============================================================================
-# Raw sources: one role, one service principal and one schema per source
+# Raw sources: one ingestor role and schema per source, with its own loader or
+# shared actor
 # =============================================================================
 # Each source in raw has one writer role, <source>_ingestor, which owns
 # raw.<source>. By default its only direct member is sp_<source>_loader; a

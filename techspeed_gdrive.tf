@@ -145,9 +145,4 @@ resource "databricks_permissions" "techspeed_gdrive_job" {
     service_principal_name = data.databricks_service_principal.github_action.application_id
     permission_level       = "IS_OWNER"
   }
-
-  access_control {
-    service_principal_name = databricks_service_principal.lakeflow.application_id
-    permission_level       = "CAN_MANAGE_RUN"
-  }
 }

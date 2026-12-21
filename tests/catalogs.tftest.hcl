@@ -736,11 +736,6 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
   }
 
   assert {
-    condition     = [for a in databricks_permissions.techspeed_gdrive_job.access_control : a.permission_level if a.service_principal_name == "00000000-0000-0000-0000-000000001111"] == ["CAN_MANAGE_RUN"]
-    error_message = "sp_lakeflow can run the TechSpeed job without owning or editing it."
-  }
-
-  assert {
     condition = databricks_grant.techspeed_gdrive_connection.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection.principal == "00000000-0000-0000-0000-000000001111" && databricks_grant.techspeed_gdrive_connection.privileges == toset(["USE_CONNECTION"])
     error_message = "The shared loader gets USE_CONNECTION on the TechSpeed connection, and nothing more."
   }
