@@ -176,7 +176,7 @@ override_resource {
 }
 
 override_resource {
-  target          = databricks_service_principal.raw_source_loader["techspeed"]
+  target          = databricks_service_principal.lakeflow
   override_during = plan
   values = {
     id             = "4444444448"
@@ -717,7 +717,7 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
 
   assert {
     condition     = databricks_pipeline.techspeed_gdrive.run_as[0].service_principal_name == "00000000-0000-0000-0000-000000001111"
-    error_message = "The TechSpeed pipeline runs as sp_techspeed_loader, not as a person, the shared ingestor or another source's loader."
+    error_message = "The TechSpeed pipeline runs as sp_lakeflow, not as a person, the shared ingestor or another source's loader."
   }
 
   assert {
@@ -727,7 +727,7 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
 
   assert {
     condition     = databricks_job.techspeed_gdrive.run_as[0].service_principal_name == "00000000-0000-0000-0000-000000001111"
-    error_message = "The job that starts the pipeline runs as sp_techspeed_loader, not as a person or another source's loader."
+    error_message = "The job that starts the pipeline runs as sp_lakeflow, not as a person or another source's loader."
   }
 
   assert {
@@ -736,8 +736,13 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
   }
 
   assert {
+    condition     = [for a in databricks_permissions.techspeed_gdrive_job.access_control : a.permission_level if a.service_principal_name == "00000000-0000-0000-0000-000000001111"] == ["CAN_MANAGE_RUN"]
+    error_message = "sp_lakeflow can run the TechSpeed job without owning or editing it."
+  }
+
+  assert {
     condition = databricks_grant.techspeed_gdrive_connection.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection.principal == "00000000-0000-0000-0000-000000001111" && databricks_grant.techspeed_gdrive_connection.privileges == toset(["USE_CONNECTION"])
-    error_message = "The TechSpeed loader gets USE_CONNECTION on the TechSpeed connection, and nothing more."
+    error_message = "The shared loader gets USE_CONNECTION on the TechSpeed connection, and nothing more."
   }
 
   assert {
@@ -748,6 +753,16 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
   assert {
     condition     = contains(local.metastore_grants["techspeed_ingestor"].privileges, "CREATE_EXTERNAL_METADATA")
     error_message = "The TechSpeed pipeline needs CREATE_EXTERNAL_METADATA to record source lineage."
+  }
+
+  assert {
+    condition     = contains(keys(databricks_service_principal.raw_source_loader), "techspeed") == false
+    error_message = "A shared-Lakeflow source has no own loader service principal."
+  }
+
+  assert {
+    condition     = contains(keys(databricks_group_member.raw_source_loader), "techspeed") == false && databricks_group_member.lakeflow_in_raw_source_ingestor["techspeed"].member_id == databricks_service_principal.lakeflow.id
+    error_message = "The shared-Lakeflow source joins sp_lakeflow to its ingestor instead of an own-loader membership."
   }
 }
 

@@ -7,10 +7,10 @@
 # databricks/terraform-provider-databricks#5398.
 resource "databricks_grant" "techspeed_gdrive_connection" {
   foreign_connection = "techspeed_gcp_gdrive_ingestion"
-  principal          = databricks_service_principal.raw_source_loader["techspeed"].application_id
+  principal          = databricks_service_principal.lakeflow.application_id
   privileges         = ["USE_CONNECTION"]
 
-  depends_on = [databricks_mws_permission_assignment.raw_source_loader]
+  depends_on = [databricks_mws_permission_assignment.lakeflow]
 }
 
 resource "databricks_grant" "techspeed_gdrive_connection_github_action" {
@@ -79,14 +79,14 @@ resource "databricks_pipeline" "techspeed_gdrive" {
   }
 
   run_as {
-    service_principal_name = databricks_service_principal.raw_source_loader["techspeed"].application_id
+    service_principal_name = databricks_service_principal.lakeflow.application_id
   }
 
   depends_on = [
     databricks_grant.techspeed_gdrive_connection,
     databricks_grant.techspeed_gdrive_connection_github_action,
-    databricks_group_member.raw_source_loader["techspeed"],
-    databricks_access_control_rule_set.raw_source_loader,
+    databricks_group_member.lakeflow_in_raw_source_ingestor["techspeed"],
+    databricks_access_control_rule_set.lakeflow,
     databricks_grants.metastore,
   ]
 }
@@ -100,7 +100,7 @@ resource "databricks_permissions" "techspeed_gdrive_pipeline" {
   }
 
   access_control {
-    service_principal_name = databricks_service_principal.raw_source_loader["techspeed"].application_id
+    service_principal_name = databricks_service_principal.lakeflow.application_id
     permission_level       = "CAN_RUN"
   }
 }
@@ -132,10 +132,10 @@ resource "databricks_job" "techspeed_gdrive" {
   }
 
   run_as {
-    service_principal_name = databricks_service_principal.raw_source_loader["techspeed"].application_id
+    service_principal_name = databricks_service_principal.lakeflow.application_id
   }
 
-  depends_on = [databricks_access_control_rule_set.raw_source_loader]
+  depends_on = [databricks_access_control_rule_set.lakeflow]
 }
 
 resource "databricks_permissions" "techspeed_gdrive_job" {
@@ -144,5 +144,10 @@ resource "databricks_permissions" "techspeed_gdrive_job" {
   access_control {
     service_principal_name = data.databricks_service_principal.github_action.application_id
     permission_level       = "IS_OWNER"
+  }
+
+  access_control {
+    service_principal_name = databricks_service_principal.lakeflow.application_id
+    permission_level       = "CAN_MANAGE_RUN"
   }
 }
