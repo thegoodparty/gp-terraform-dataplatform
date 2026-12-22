@@ -89,6 +89,11 @@ override_resource {
   values          = { id = "6666666602" }
 }
 override_resource {
+  target          = databricks_service_principal.icp_finder
+  override_during = plan
+  values          = { id = "6666666603" }
+}
+override_resource {
   target          = databricks_group.role_pii_viewer
   override_during = plan
   values          = { id = "7777777777", display_name = "pii_viewer" }
@@ -1064,5 +1069,16 @@ run "data_engineers_always_assume_admin" {
   assert {
     condition     = length(databricks_access_control_rule_set.role_admin.grant_rules) == 2
     error_message = "admin's rule set holds the manager and the assumer rule, nothing else."
+  }
+}
+
+run "icp_finder_reads_in_the_clear_as_pii_viewer" {
+  command = plan
+
+  # icp-finder matches people to HubSpot contacts by email; a hashed email
+  # matches nothing.
+  assert {
+    condition     = databricks_group_member.icp_finder_in_pii_viewer.member_id == databricks_service_principal.icp_finder.id && databricks_group_member.icp_finder_in_pii_viewer.group_id == databricks_group.role_pii_viewer.id
+    error_message = "icp-finder must be a pii_viewer member, so no mask applies to it."
   }
 }
