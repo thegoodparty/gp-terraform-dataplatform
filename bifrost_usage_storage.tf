@@ -121,7 +121,7 @@ resource "databricks_external_location" "bifrost_usage" {
 }
 
 # READ FILES is what COPY INTO needs, and it runs as the airflow service principals,
-# so Astro never touches the workbench bucket. Not granted to data users or data
+# so Astro never touches the workbench bucket. Not granted to staff or data
 # engineers: they read the mart, not the raw landing.
 resource "databricks_grants" "bifrost_usage_external_location" {
   external_location = databricks_external_location.bifrost_usage.id

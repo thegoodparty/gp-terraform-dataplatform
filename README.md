@@ -132,6 +132,21 @@ than doing something quiet:
    reads nothing.
 3. The first build writes to `dev` for every non-prod target.
 
+### Retired people groups
+
+`data users` and `ml-users` are no longer referenced by Terraform. `staff` is the
+people group now, nested in `analyst`, and every mart is read through its own
+`mart_<name>_readers` group. Membership on both retired groups is assigned in
+the console, so removing them is a console step, not a Terraform one:
+
+- move anyone still in `data users` into `staff` (all 27 members are already
+  there), then delete `ml-users` and `data users`;
+- revoke the schema-level privileges `data users` holds on `dbt`, `sandbox`,
+  `analytics_dev` and `exports_zapier`, which were granted in the console and
+  are not declared here;
+- drop `ml-users` from `model_predictions` and `sandbox`, and `data users` from
+  the mart reader groups, if the console still shows them after apply.
+
 ### Adding a New Mart
 
 Edit `config/marts.yaml`:
@@ -339,8 +354,8 @@ Aurora through that NLB, so nothing here configures the network.
 | dev  | `gp_api_pg_dev` | `gp_api_dev`  | `gp-api-federation-dev`  | `gp_api_pg_dev_readers` |
 | prod | `gp_api_pg`     | `gp_api_prod` | `gp-api-federation-prod` | `gp_api_pg_readers`     |
 
-The catalogs expose users' personal data. The readers groups start empty and
-are not nested into `data users`; add members in the console. The `gp_api`
+The catalogs expose users' personal data. The readers groups start empty; add
+members in the console. The `gp_api`
 and `dbt_cloud` service principals read both catalogs.
 
 Terraform always manages the secret scopes and the readers groups. For each env

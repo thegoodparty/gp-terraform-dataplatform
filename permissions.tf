@@ -46,17 +46,9 @@ resource "databricks_grants" "catalog_main" {
     privileges = ["USE_CATALOG"]
   }
 
-  # No USE_SCHEMA: it inherits into every schema, finance included. Mart access
-  # comes from this group's mart_*_readers membership instead.
-  grant {
-    principal  = data.databricks_group.data_users.display_name
-    privileges = ["USE_CATALOG"]
-  }
-
-  # USE_CATALOG and USE_SCHEMA are not a widening. This group's reads have been
-  # riding on its members' data users membership for the traversal privileges,
-  # which the grant above no longer carries; MANAGE implies neither. Without
-  # them the SELECT here reaches nothing outside the marts.
+  # USE_CATALOG and USE_SCHEMA are not a widening. This group builds and reads
+  # prod schemas it does not own; MANAGE implies neither, so without them the
+  # SELECT here reaches nothing outside the marts.
   grant {
     principal  = data.databricks_group.data_engineers.display_name
     privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MANAGE"]
@@ -261,17 +253,6 @@ resource "databricks_grants" "mart_schemas" {
   ]
 }
 
-# The dbt build promotes the scored models as dbt_cloud, which is a transformer
-# member and owns the 12, so the people path through this group closes.
-resource "databricks_grant" "model_predictions_ml_users" {
-  schema = databricks_schema.model_predictions.id
-
-  principal = data.databricks_group.ml_users.display_name
-  privileges = [
-    "USE_SCHEMA",
-  ]
-}
-
 # The build creates a model a manifest names before it owns one, which needs
 # CREATE_MODEL. transformer already holds USE_CATALOG, USE_SCHEMA and SELECT across
 # prod. Singular, so no other holder's grant on the schema is revoked.
@@ -295,14 +276,6 @@ resource "databricks_grant" "model_predictions_dbt_users" {
     "USE_SCHEMA",
     "EXECUTE"
   ]
-}
-
-# ml-users get everything in sandbox
-resource "databricks_grant" "sandbox_ml_users" {
-  schema = "${databricks_catalog.main.name}.sandbox"
-
-  principal  = data.databricks_group.ml_users.display_name
-  privileges = ["ALL_PRIVILEGES"]
 }
 
 # Copying a version out of a source model needs EXECUTE on it, the privilege a model
@@ -335,15 +308,6 @@ resource "databricks_grants" "exports_zapier_schema" {
       "USE_SCHEMA",
       "CREATE_TABLE",
       "MODIFY"
-    ]
-  }
-
-  # data users get read-only access
-  grant {
-    principal = data.databricks_group.data_users.display_name
-    privileges = [
-      "USE_SCHEMA",
-      "SELECT"
     ]
   }
 
