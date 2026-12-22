@@ -792,9 +792,9 @@ run "the_techspeed_sheet_stays_paused_and_incremental" {
       && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options["headerRows"] == "1"
       && !contains(keys(o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].format_options), "dataAddress")
       && length(o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].file_filters) == 1
-      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].file_filters[0].path_filter == "candidates_202611*_clean_utf8_nobom"
+      && o.table[0].connector_options[0].gdrive_options[0].file_ingestion_options[0].file_filters[0].path_filter == "candidates_{202611,202612,202[7-9]}*_clean_utf8_nobom"
     ])
-    error_message = "The TechSpeed Sheet read is restricted to the connector-verified November native filenames with the audited EXCEL options."
+    error_message = "The TechSpeed Sheet read is one filter, November 2026 native filenames onward, with the audited EXCEL options."
   }
 }
 
