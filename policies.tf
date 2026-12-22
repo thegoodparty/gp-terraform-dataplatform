@@ -12,8 +12,10 @@
 # out, with transformer and admin nested inside it. ingestor is nested in
 # analyst only, so it reads the marts masked. The members of `admin group` sit
 # in ingestor to set up ingestion pipelines, so they read the marts masked too,
-# apart from the ones who are also data engineers and so excepted below, or who
-# are in the admin role.
+# apart from the ones who are in the admin role.
+#
+# data-engineers is deliberately not excepted: an engineer reads prod in the
+# clear only by assuming the admin role, which they always hold Assume on.
 #
 # ingestor is deliberately absent from EXCEPT: it would be exempt from the masks
 # on the marts too. Its exemption is raw-only, in policies_raw_dev.tf.
@@ -31,12 +33,8 @@ locals {
     }
   }
 
-  # Data engineers build and debug dbt as themselves, and the masks blank the
-  # sources those builds read. Drop them from here once a pii_viewer switch
-  # works for dbt development runs.
   policy_except_principals = [
     databricks_group.role_pii_viewer.display_name,
-    data.databricks_group.data_engineers.display_name,
   ]
 }
 
