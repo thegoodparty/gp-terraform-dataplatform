@@ -1154,7 +1154,7 @@ run "staff_is_the_people_group_and_the_retired_groups_are_gone" {
   }
 
   assert {
-    condition     = !contains(keys(local.raw_catalog_grants), "data users") && !contains(keys(local.raw_catalog_grants), "ml-users")
+    condition     = !anytrue([for k, v in local.raw_catalog_grants : contains(["data users", "ml-users"], v.principal)])
     error_message = "The retired people groups hold nothing on raw."
   }
 }
