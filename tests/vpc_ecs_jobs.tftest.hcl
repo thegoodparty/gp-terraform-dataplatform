@@ -533,3 +533,16 @@ run "launcher_zip_is_handed_from_plan_to_apply" {
     error_message = "The launcher zip must not be under a hidden directory; upload-artifact would skip it."
   }
 }
+
+override_resource {
+  target = databricks_entity_tag_assignment.pseudonym_salt_classified
+}
+
+override_resource {
+  target          = databricks_service_principal.sheriff
+  override_during = plan
+  values = {
+    id               = "5050505050"
+    acl_principal_id = "servicePrincipals/00000000-0000-0000-0000-00000000005f"
+  }
+}

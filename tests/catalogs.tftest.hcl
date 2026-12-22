@@ -736,12 +736,12 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
   }
 
   assert {
-    condition = databricks_grant.techspeed_gdrive_connection.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection.principal == "00000000-0000-0000-0000-000000001111" && databricks_grant.techspeed_gdrive_connection.privileges == toset(["USE_CONNECTION"])
+    condition     = databricks_grant.techspeed_gdrive_connection.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection.principal == "00000000-0000-0000-0000-000000001111" && databricks_grant.techspeed_gdrive_connection.privileges == toset(["USE_CONNECTION"])
     error_message = "The shared loader gets USE_CONNECTION on the TechSpeed connection, and nothing more."
   }
 
   assert {
-    condition = databricks_grant.techspeed_gdrive_connection_github_action.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection_github_action.principal == data.databricks_service_principal.github_action.application_id && databricks_grant.techspeed_gdrive_connection_github_action.privileges == toset(["USE_CONNECTION"])
+    condition     = databricks_grant.techspeed_gdrive_connection_github_action.foreign_connection == "techspeed_gcp_gdrive_ingestion" && databricks_grant.techspeed_gdrive_connection_github_action.principal == data.databricks_service_principal.github_action.application_id && databricks_grant.techspeed_gdrive_connection_github_action.privileges == toset(["USE_CONNECTION"])
     error_message = "github-action gets USE_CONNECTION on the TechSpeed connection, and nothing more."
   }
 
@@ -900,5 +900,169 @@ run "ingest_observer_has_nothing_before_an_env_is_connected" {
   assert {
     condition     = length(databricks_permissions.gp_api_cdc_pipeline) == 0 && length(databricks_grant.gp_api_cdc_ingest_observer_event_log) == 0 && length(databricks_grant.gp_api_cdc_ingest_observer_schema) == 0
     error_message = "No pipeline or event log table exists yet, so no grant is made."
+  }
+}
+
+override_resource {
+  target          = databricks_group.role_transformer
+  override_during = plan
+  values = {
+    id = "3131313131"
+  }
+}
+
+override_resource {
+  target          = databricks_group.role_analyst
+  override_during = plan
+  values = {
+    id = "3232323232"
+  }
+}
+
+override_resource {
+  target = databricks_entity_tag_assignment.pseudonym_salt_classified
+}
+
+override_resource {
+  target          = databricks_service_principal.sheriff
+  override_during = plan
+  values = {
+    id               = "5050505050"
+    acl_principal_id = "servicePrincipals/00000000-0000-0000-0000-00000000005f"
+  }
+}
+
+run "raw_and_dev_mask_everyone_but_the_clear_readers" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns : length(p.to_principals) == 1 && contains(p.to_principals, "account users")
+    ])
+    error_message = "The raw and dev masks apply to account users, so a principal outside the role chain is masked too."
+  }
+
+  assert {
+    condition     = length(databricks_policy_info.enforced_mask_columns) == 4
+    error_message = "raw and dev each carry both column masks."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns :
+      startswith(p.column_mask.function_name, "goodparty_data_catalog.governance.")
+    ])
+    error_message = "Every catalog's masks use the one set of prod governance functions, so a value hashes alike everywhere."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns :
+      !contains(p.except_principals, "analyst") && !contains(p.except_principals, "account users")
+    ])
+    error_message = "analyst is the masked reader; it must never be excepted."
+  }
+
+  assert {
+    condition     = contains(databricks_policy_info.enforced_mask_columns["raw.mask_identifier"].except_principals, "ingestor")
+    error_message = "Loaders merge on clear keys, so ingestor is exempt on raw."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for k, p in databricks_policy_info.enforced_mask_columns : [
+        for src, g in databricks_group.raw_source_ingestor : contains(p.except_principals, g.display_name)
+      ] if startswith(k, "raw.")
+    ]))
+    error_message = "Every per-source ingestor is excepted on raw, or its loader merges on masked keys."
+  }
+
+  assert {
+    condition     = !contains(databricks_policy_info.enforced_mask_columns["dev.mask_identifier"].except_principals, "ingestor")
+    error_message = "The loader exemption is raw-only."
+  }
+}
+
+run "no_raw_or_dev_row_filter_until_raw_tables_are_classified" {
+  command = plan
+
+  assert {
+    condition     = length(databricks_policy_info.enforced_closed_until_classified) == 0
+    error_message = "No raw table carries classified=true yet, so a raw or dev row filter would empty raw tables, prod views over them and dev models built from them."
+  }
+}
+
+run "raw_and_dev_except_no_engineer_group" {
+  command = plan
+
+  # Engineers read raw and dev in the clear only by elevating to pii_viewer.
+  assert {
+    condition = alltrue(concat(
+      [for k, p in databricks_policy_info.enforced_mask_columns : !contains(p.except_principals, "data-engineers")],
+      [for k, p in databricks_policy_info.enforced_closed_until_classified : !contains(p.except_principals, "data-engineers")],
+    ))
+    error_message = "raw and dev must not except data-engineers; engineers elevate to pii_viewer."
+  }
+
+  assert {
+    condition     = alltrue([for k, p in databricks_policy_info.enforced_mask_columns : contains(p.except_principals, "pii_viewer")])
+    error_message = "pii_viewer stays excepted on raw and dev."
+  }
+}
+
+run "the_pseudonym_salt_is_classified" {
+  command = plan
+
+  # Without it the row filter empties the salt for the querying user, and every
+  # identifier mask, prod, raw and dev, nulls or errors.
+  assert {
+    condition     = databricks_entity_tag_assignment.pseudonym_salt_classified.entity_name == "goodparty_data_catalog.governance.pseudonym_salt" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_key == "classified" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_value == "true"
+    error_message = "The pseudonym salt must carry classified=true, or the masks that call pseudonym break."
+  }
+}
+
+run "admin_sits_above_transformer_and_ingestor" {
+  command = plan
+
+  # admin -> transformer -> pii_viewer -> analyst, and admin -> ingestor -> analyst.
+  assert {
+    condition     = databricks_group_member.admin_in_transformer.group_id == databricks_group.role_transformer.id && databricks_group_member.admin_in_transformer.member_id == databricks_group.role_admin.id
+    error_message = "admin is a member of transformer, so it reads in the clear and writes prod and dev."
+  }
+
+  assert {
+    condition     = databricks_group_member.admin_in_ingestor.group_id == databricks_group.role_ingestor.id && databricks_group_member.admin_in_ingestor.member_id == databricks_group.role_admin.id
+    error_message = "admin is a member of ingestor, so it writes raw."
+  }
+
+  assert {
+    condition     = databricks_group_member.transformer_in_pii_viewer.group_id == databricks_group.role_pii_viewer.id && databricks_group_member.pii_viewer_in_analyst.group_id == databricks_group.role_analyst.id
+    error_message = "transformer sits in pii_viewer and pii_viewer in analyst."
+  }
+
+  # ingestor stays outside pii_viewer: loaders read prod masked.
+  assert {
+    condition     = databricks_group_member.ingestor_in_analyst.group_id == databricks_group.role_analyst.id && databricks_group_member.ingestor_in_analyst.member_id == databricks_group.role_ingestor.id
+    error_message = "ingestor sits in analyst."
+  }
+}
+
+run "data_engineers_always_assume_admin" {
+  command = plan
+
+  # The rule names the group, never a person, and sheriff has no rule here.
+  assert {
+    condition     = [for r in databricks_access_control_rule_set.role_admin.grant_rules : r.principals if r.role == "roles/group.assumer"] == [toset([data.databricks_group.data_engineers.acl_principal_id])]
+    error_message = "data-engineers, and only that group, may assume admin."
+  }
+
+  assert {
+    condition     = [for r in databricks_access_control_rule_set.role_admin.grant_rules : r.principals if r.role == "roles/group.manager"] == [toset([data.databricks_service_principal.github_action.acl_principal_id, databricks_service_principal.sheriff.acl_principal_id])]
+    error_message = "github-action and sheriff-databricks manage admin, and nobody else."
+  }
+
+  assert {
+    condition     = length(databricks_access_control_rule_set.role_admin.grant_rules) == 2
+    error_message = "admin's rule set holds the manager and the assumer rule, nothing else."
   }
 }

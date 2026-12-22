@@ -8,18 +8,15 @@
 # exist before a Deploy runs this file, and README carries that order.
 #
 # TO is the analyst group and nothing else. The four higher roles are nested
-# inside it, so analyst's reach is all five, and EXCEPT takes pii_viewer and the
-# transformer nested inside it back out. Note which roles that leaves masked:
-# ingestor and admin are nested in analyst only, not in pii_viewer, so they are
-# subject to these policies like analyst is. The platform admins sit in ingestor
-# to set up ingestion pipelines, so they read the marts masked too, apart from
-# the ones who are also data engineers and so excepted below.
+# inside it, so analyst's reach is all five, and EXCEPT takes pii_viewer back
+# out, with transformer and admin nested inside it. ingestor is nested in
+# analyst only, so it reads the marts masked. The members of `admin group` sit
+# in ingestor to set up ingestion pipelines, so they read the marts masked too,
+# apart from the ones who are also data engineers and so excepted below, or who
+# are in the admin role.
 #
-# pii_services and ingestor are deliberately absent from EXCEPT. The first does
-# not exist yet and arrives in the catalog split, and a policy cannot name a
-# principal that is not there. The second would be exempt from the masks on the
-# marts as well as on raw, because one catalog still holds both; its raw-only
-# exemption arrives with the raw catalog.
+# ingestor is deliberately absent from EXCEPT: it would be exempt from the masks
+# on the marts too. Its exemption is raw-only, in policies_raw_dev.tf.
 locals {
   column_mask_policies = {
     mask_identifier = {
