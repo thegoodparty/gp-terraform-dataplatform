@@ -99,6 +99,15 @@ override_resource {
 }
 
 override_resource {
+  target          = databricks_group.staff
+  override_during = plan
+  values = {
+    id               = "3333333333"
+    acl_principal_id = "groups/staff"
+  }
+}
+
+override_resource {
   target          = databricks_group.role_admin
   override_during = plan
   values = {

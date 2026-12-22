@@ -27,6 +27,15 @@ locals {
     dev = local.enforced_clear_readers
   }
 
+  # The row filter's exceptions are not the masks'. Grafana's ingest_observer
+  # reads only the CDC event logs, which no source declares and no tag job
+  # classifies, so it must read them unclassified. It holds SELECT on nothing
+  # else in raw, and stays masked like everyone else.
+  enforced_row_filter_except = {
+    raw = concat(local.enforced_policy_except["raw"], [databricks_group.role_ingest_observer.display_name])
+    dev = local.enforced_policy_except["dev"]
+  }
+
   enforced_column_masks = merge([
     for cat_key, _ in local.enforced_catalogs : {
       for policy_key, policy in local.column_mask_policies :
@@ -34,15 +43,15 @@ locals {
     }
   ]...)
 
-  # Off on both until the prod dbt hook stamps classified=true on the raw tables
-  # the sources declare: none carries it today. A raw filter would empty every
-  # raw table and every prod view over one. dev tables get classified by
-  # propagation from what they read, so a dev staging model over raw stays
-  # unclassified, and empty, until raw is. Both go on together once a prod build
-  # has classified raw.
+  # Raw was classified by the prod dbt hook in gp-data-platform before this went
+  # on (all 193 declared raw tables carry classified=true). Both go on together:
+  # a dev model over raw only inherits classified from raw, so it would read as
+  # empty while raw is unclassified. A raw table a loader later drops and
+  # recreates stays empty for masked readers until the next prod build re-tags
+  # it; that fails closed.
   closed_until_classified_enabled = {
-    raw = false
-    dev = false
+    raw = true
+    dev = true
   }
 }
 
@@ -91,7 +100,7 @@ resource "databricks_policy_info" "enforced_closed_until_classified" {
   policy_type        = "POLICY_TYPE_ROW_FILTER"
   for_securable_type = "TABLE"
   to_principals      = [data.databricks_group.account_users.display_name]
-  except_principals  = local.enforced_policy_except[each.key]
+  except_principals  = local.enforced_row_filter_except[each.key]
 
   when_condition = "not has_tag_value('classified', 'true')"
 

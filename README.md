@@ -72,10 +72,14 @@ to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
 in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
 dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
-prod view over a raw table is masked for analyst by the raw policy. Raw has no
-row filter yet, because no raw table carries `classified=true`: a filter there
-would empty every raw table and every prod view over one. It goes on once a tag
-job classifies raw tables.
+prod view over a raw table is masked for analyst by the raw policy. Raw also
+carries the `closed_until_classified` row filter: the prod dbt hook classifies
+every table the sources declare, so a raw table a loader drops and recreates
+stays empty for masked readers until the next prod build re-tags it. The row
+filter alone also excepts `ingest_observer`, because its CDC event logs
+(`raw.gp_api.gp_api_cdc_event_log` and the dev one) are not dbt sources and must
+stay readable by Grafana. That role holds SELECT on nothing else in raw, and
+stays subject to the column masks.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -95,10 +99,11 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks for `account users`,
-excepting only `pii_viewer`, so a tagged table built or copied there is masked
-the same way. dev's row filter stays off with raw's, because a dev model over an
-unclassified raw table would inherit no `classified` tag and read as empty. Elevated work goes in a `pii_<user>`
+the latter created by dbt Cloud. dev carries both masks and the
+`closed_until_classified` row filter for `account users`, excepting only
+`pii_viewer`, so a tagged table built or copied there is masked the same way. A
+dev table with no lineage, such as an uploaded CSV, stays empty until its
+schema owner tags it `classified`. Elevated work goes in a `pii_<user>`
 schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
@@ -410,10 +415,14 @@ enforces, and nothing flows downstream.
 **Who may write a governed tag.** Every write needs ASSIGN, including re-setting
 a value that is already there, and dbt re-sets its tags on every build. So
 `dbt_cloud` holds `roles/tagPolicy.assigner` on all three tags, granted in
-`governed_tags.tf` through each tag's rule set. That rule set is authoritative:
-the creator's `roles/tagPolicy.manager` entry is declared there too, because
-leaving it out would drop it on the next apply. Adding another principal means
-another `grant_rules` block in that file, not a grant in the console.
+`governed_tags.tf` through each tag's rule set. `staff` holds it on `classified`
+only, because a schema owner must classify a scratch table before the row
+filter lets their own rows through; object ownership supplies the APPLY TAG on
+the table. `sensitive` and `open` stay dbt-only. That rule set is
+authoritative: the creator's `roles/tagPolicy.manager` entry is declared there
+too, because leaving it out would drop it on the next apply. Adding another
+principal means another `grant_rules` block in that file, not a grant in the
+console.
 
 A new grant takes one to two minutes to take effect, so a build that re-sets a
 tag in the couple of minutes after an apply can fail with `PERMISSION_DENIED`
