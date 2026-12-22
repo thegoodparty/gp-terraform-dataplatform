@@ -143,17 +143,15 @@ one:
 
 - move anyone still in `data users` into `staff` (all 27 members are already
   there), then delete `ml-users` and `data users`;
-- revoke the console-made schema-level privileges `data users` holds on `dbt`,
-  `sandbox` and `analytics_dev`, which are not declared here;
-- revoke the console-made volume grants on the two `sandbox` volumes
-  (`user_research_uploads` and `census_acs_raw`, held by `ml-users` and
-  `data users`) and on `private_nigel.object_storage`, held by `ml-users`.
-  Those volumes are not declared here, so the apply leaves them alone.
+- revoke the console-made schema grants `data users` holds on `dbt`, `sandbox`
+  and `analytics_dev`, and `ml-users` on `private_nigel`. The volume rows for
+  `data users` in `information_schema` mirror the schema-level `READ_VOLUME`,
+  so revoking the schema grant removes them; no volume carries a direct grant
+  of its own.
 
-The apply itself revokes the rest: the `data users` grants on `catalog_main`,
-`exports_zapier_schema` and the authoritative `dbt.object_storage` and
-`dbt.packages` volume grant sets, the `ml-users` grants on `model_predictions`
-and `sandbox`, and the four mart reader memberships.
+The apply itself revokes the rest: the `data users` grants on `catalog_main`
+and `exports_zapier_schema`, the `ml-users` grants on `model_predictions` and
+`sandbox`, and the four mart reader memberships.
 
 ### Adding a New Mart
 
