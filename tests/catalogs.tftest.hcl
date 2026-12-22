@@ -983,12 +983,21 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   }
 }
 
-run "no_raw_or_dev_row_filter_until_raw_tables_are_classified" {
+run "the_raw_and_dev_row_filters_are_on" {
   command = plan
 
   assert {
-    condition     = length(databricks_policy_info.enforced_closed_until_classified) == 0
-    error_message = "No raw table carries classified=true yet, so a raw or dev row filter would empty raw tables, prod views over them and dev models built from them."
+    condition     = keys(databricks_policy_info.enforced_closed_until_classified) == ["dev", "raw"]
+    error_message = "Both raw and dev close tables until they carry classified=true."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_closed_until_classified :
+      p.row_filter.function_name == "goodparty_data_catalog.governance.no_rows"
+      && p.when_condition == "not has_tag_value('classified', 'true')"
+    ])
+    error_message = "The row filter returns no rows until the table is classified."
   }
 }
 

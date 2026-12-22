@@ -72,10 +72,10 @@ to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
 in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
 dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
-prod view over a raw table is masked for analyst by the raw policy. Raw has no
-row filter yet, because no raw table carries `classified=true`: a filter there
-would empty every raw table and every prod view over one. It goes on once a tag
-job classifies raw tables.
+prod view over a raw table is masked for analyst by the raw policy. Raw also
+carries the `closed_until_classified` row filter: the prod dbt hook classifies
+every table the sources declare, so a raw table a loader drops and recreates
+stays empty for masked readers until the next prod build re-tags it.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -95,10 +95,11 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks for `account users`,
-excepting only `pii_viewer`, so a tagged table built or copied there is masked
-the same way. dev's row filter stays off with raw's, because a dev model over an
-unclassified raw table would inherit no `classified` tag and read as empty. Elevated work goes in a `pii_<user>`
+the latter created by dbt Cloud. dev carries both masks and the
+`closed_until_classified` row filter for `account users`, excepting only
+`pii_viewer`, so a tagged table built or copied there is masked the same way. A
+dev table with no lineage, such as an uploaded CSV, stays empty until its
+schema owner tags it `classified`. Elevated work goes in a `pii_<user>`
 schema that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather

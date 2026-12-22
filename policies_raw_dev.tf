@@ -34,15 +34,15 @@ locals {
     }
   ]...)
 
-  # Off on both until the prod dbt hook stamps classified=true on the raw tables
-  # the sources declare: none carries it today. A raw filter would empty every
-  # raw table and every prod view over one. dev tables get classified by
-  # propagation from what they read, so a dev staging model over raw stays
-  # unclassified, and empty, until raw is. Both go on together once a prod build
-  # has classified raw.
+  # Raw was classified by the prod dbt hook in gp-data-platform before this went
+  # on (all 193 declared raw tables carry classified=true). Both go on together:
+  # a dev model over raw only inherits classified from raw, so it would read as
+  # empty while raw is unclassified. A raw table a loader later drops and
+  # recreates stays empty for masked readers until the next prod build re-tags
+  # it; that fails closed.
   closed_until_classified_enabled = {
-    raw = false
-    dev = false
+    raw = true
+    dev = true
   }
 }
 
