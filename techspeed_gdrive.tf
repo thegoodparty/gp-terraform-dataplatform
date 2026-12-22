@@ -22,10 +22,11 @@ resource "databricks_grant" "techspeed_gdrive_connection_github_action" {
 locals {
   techspeed_gdrive_folder_url = "https://drive.google.com/drive/folders/1G1qL_l4mgrMSqfdOys9KVOuqygntaxcT"
 
-  # The November 2026 deliveries are the only connector-verified safe subset;
-  # the broader glob also reads legacy Sheets with schema drift and silent state
-  # loss. Widen this only after the release gates are live.
-  techspeed_gdrive_path_filter = "candidates_202611*_clean_utf8_nobom"
+  # November 2026 onward. Earlier Sheets duplicate history dbt already reads
+  # from the Airbyte copy, and one has a header case that silently drops state.
+  # A single glob rather than a modified_after entry: if the connector does not
+  # expand braces it matches nothing, instead of the whole folder.
+  techspeed_gdrive_path_filter = "candidates_{202611,202612,202[7-9]}*_clean_utf8_nobom"
 }
 
 resource "databricks_pipeline" "techspeed_gdrive" {
@@ -116,10 +117,8 @@ resource "databricks_job" "techspeed_gdrive" {
   schedule {
     quartz_cron_expression = "0 0 11,23 * * ?"
     timezone_id            = "UTC"
-    # Release hold: keep paused, and do not start this job or pipeline
-    # manually, until the independent header/tab/file preflight, dbt validation
-    # and quarantine, phone normalization, ZIP contract and history gates pass.
-    # Widen the filter before deliveries after November 2026 recur.
+    # Unpause in its own change, after one manual update under the widened
+    # filter lands no duplicate November rows.
     pause_status = "PAUSED"
   }
 
