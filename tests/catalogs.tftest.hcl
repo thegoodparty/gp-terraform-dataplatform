@@ -1010,6 +1010,22 @@ run "raw_and_dev_except_no_engineer_group" {
   }
 }
 
+run "prod_excepts_no_engineer_group" {
+  command = plan
+
+  # Engineers read prod in the clear by assuming admin, which they always hold
+  # Assume on. No exemption is needed, so no person reads clear without a role.
+  assert {
+    condition     = !contains(local.policy_except_principals, "data-engineers")
+    error_message = "Prod policies must not except data-engineers; engineers assume admin to read prod in the clear."
+  }
+
+  assert {
+    condition     = local.policy_except_principals == ["pii_viewer"]
+    error_message = "pii_viewer is the only prod policy exception."
+  }
+}
+
 run "the_pseudonym_salt_is_classified" {
   command = plan
 

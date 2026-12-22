@@ -69,9 +69,9 @@ Someone who needs raw in the clear reads it as `pii_viewer`, `transformer` or
 
 Raw tables carry tags, and `policies_raw_dev.tf` attaches the two column masks
 to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
-in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
-dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
-read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
+in it) and the loaders, which must merge on clear keys. Neither prod, raw nor
+dev excepts `data-engineers`: an engineer reads them in the clear only by
+elevating to `pii_viewer`, or to `admin` for prod. Unity Catalog evaluates the policy on the table underneath a view, so a
 prod view over a raw table is masked for analyst by the raw policy. Raw has no
 row filter yet, because no raw table carries `classified=true`: a filter there
 would empty every raw table and every prod view over one. It goes on once a tag
@@ -561,6 +561,8 @@ admin -> transformer -> pii_viewer -> analyst
 So `analyst`'s reach is all five, and `EXCEPT pii_viewer` takes back out
 `pii_viewer`, the `transformer` nested in it and the `admin` nested in that.
 `admin` therefore reads everything in the clear and writes everywhere.
+`data-engineers` is not excepted: an engineer reads prod in the clear only by
+assuming the `admin` role, which the group always holds Assume on.
 
 Who reaches the higher roles:
 
