@@ -40,6 +40,12 @@ resource "databricks_tag_policy" "governed" {
 # ASSIGN is what makes a governed tag writable. Every write needs it, including
 # re-setting a value that is already there, and dbt re-sets its tags on every
 # build, so the build principal must hold it from the moment the tag exists.
+#
+# A schema owner also needs ASSIGN to classify their own table, alongside the
+# object ownership that grants APPLY TAG. So staff may assign `classified`, and
+# only that: `sensitive` and `open` stay a reviewed dbt change. A tag rule set
+# is authoritative, so every grant is declared here.
+#
 # Only tag rule sets are managed here: group rule sets stay out of Terraform.
 #
 # No prevent_destroy: the name interpolates the tag policy id, which the provider
@@ -59,7 +65,10 @@ resource "databricks_access_control_rule_set" "governed" {
   }
 
   grant_rules {
-    principals = [data.databricks_service_principal.dbt_cloud.acl_principal_id]
-    role       = "roles/tagPolicy.assigner"
+    principals = concat(
+      [data.databricks_service_principal.dbt_cloud.acl_principal_id],
+      each.key == "classified" ? [databricks_group.staff.acl_principal_id] : [],
+    )
+    role = "roles/tagPolicy.assigner"
   }
 }

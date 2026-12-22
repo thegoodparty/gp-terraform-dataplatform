@@ -75,7 +75,11 @@ read them in the clear. Unity Catalog evaluates the policy on the table undernea
 prod view over a raw table is masked for analyst by the raw policy. Raw also
 carries the `closed_until_classified` row filter: the prod dbt hook classifies
 every table the sources declare, so a raw table a loader drops and recreates
-stays empty for masked readers until the next prod build re-tags it.
+stays empty for masked readers until the next prod build re-tags it. The row
+filter alone also excepts `ingest_observer`, because its CDC event logs
+(`raw.gp_api.gp_api_cdc_event_log` and the dev one) are not dbt sources and must
+stay readable by Grafana. That role holds SELECT on nothing else in raw, and
+stays subject to the column masks.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -411,10 +415,14 @@ enforces, and nothing flows downstream.
 **Who may write a governed tag.** Every write needs ASSIGN, including re-setting
 a value that is already there, and dbt re-sets its tags on every build. So
 `dbt_cloud` holds `roles/tagPolicy.assigner` on all three tags, granted in
-`governed_tags.tf` through each tag's rule set. That rule set is authoritative:
-the creator's `roles/tagPolicy.manager` entry is declared there too, because
-leaving it out would drop it on the next apply. Adding another principal means
-another `grant_rules` block in that file, not a grant in the console.
+`governed_tags.tf` through each tag's rule set. `staff` holds it on `classified`
+only, because a schema owner must classify a scratch table before the row
+filter lets their own rows through; object ownership supplies the APPLY TAG on
+the table. `sensitive` and `open` stay dbt-only. That rule set is
+authoritative: the creator's `roles/tagPolicy.manager` entry is declared there
+too, because leaving it out would drop it on the next apply. Adding another
+principal means another `grant_rules` block in that file, not a grant in the
+console.
 
 A new grant takes one to two minutes to take effect, so a build that re-sets a
 tag in the couple of minutes after an apply can fail with `PERMISSION_DENIED`

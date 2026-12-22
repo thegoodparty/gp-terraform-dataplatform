@@ -104,6 +104,15 @@ override_resource {
 }
 
 override_resource {
+  target          = databricks_group.staff
+  override_during = plan
+  values = {
+    id               = "3333333333"
+    acl_principal_id = "groups/staff"
+  }
+}
+
+override_resource {
   target          = databricks_group.role_admin
   override_during = plan
   values = {
@@ -998,6 +1007,49 @@ run "the_raw_and_dev_row_filters_are_on" {
       && p.when_condition == "not has_tag_value('classified', 'true')"
     ])
     error_message = "The row filter returns no rows until the table is classified."
+  }
+}
+
+run "grafana_reads_the_cdc_event_logs_unclassified" {
+  command = plan
+
+  # ingest_observer holds SELECT on the raw gp_api_cdc_event_log tables, which no
+  # source declares, so the row filter must not close them to it.
+  assert {
+    condition     = contains(databricks_policy_info.enforced_closed_until_classified["raw"].except_principals, databricks_group.role_ingest_observer.display_name)
+    error_message = "ingest_observer must read the CDC event logs while they carry no classified tag."
+  }
+
+  assert {
+    condition     = !contains(databricks_policy_info.enforced_closed_until_classified["dev"].except_principals, databricks_group.role_ingest_observer.display_name)
+    error_message = "ingest_observer has no dev access to except."
+  }
+
+  assert {
+    condition = alltrue([
+      for k, p in databricks_policy_info.enforced_mask_columns :
+      !contains(p.except_principals, databricks_group.role_ingest_observer.display_name)
+    ])
+    error_message = "ingest_observer stays masked; only its read of unclassified event logs needs an exception."
+  }
+}
+
+run "staff_may_classify_their_own_tables_and_nothing_else" {
+  command = plan
+
+  # ASSIGN on the tag policy plus ownership (APPLY TAG on the object) is what
+  # lets a schema owner classify a scratch table.
+  assert {
+    condition     = [for r in databricks_access_control_rule_set.governed["classified"].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id, databricks_group.staff.acl_principal_id])]
+    error_message = "staff must be able to assign classified, or a dev table's owner cannot read it."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["sensitive", "open"] :
+      [for r in databricks_access_control_rule_set.governed[k].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id])]
+    ])
+    error_message = "Only dbt may assign sensitive or open; classifying a scratch table is not a license to reclassify a column."
   }
 }
 

@@ -27,6 +27,15 @@ locals {
     dev = local.enforced_clear_readers
   }
 
+  # The row filter's exceptions are not the masks'. Grafana's ingest_observer
+  # reads only the CDC event logs, which no source declares and no tag job
+  # classifies, so it must read them unclassified. It holds SELECT on nothing
+  # else in raw, and stays masked like everyone else.
+  enforced_row_filter_except = {
+    raw = concat(local.enforced_policy_except["raw"], [databricks_group.role_ingest_observer.display_name])
+    dev = local.enforced_policy_except["dev"]
+  }
+
   enforced_column_masks = merge([
     for cat_key, _ in local.enforced_catalogs : {
       for policy_key, policy in local.column_mask_policies :
@@ -91,7 +100,7 @@ resource "databricks_policy_info" "enforced_closed_until_classified" {
   policy_type        = "POLICY_TYPE_ROW_FILTER"
   for_securable_type = "TABLE"
   to_principals      = [data.databricks_group.account_users.display_name]
-  except_principals  = local.enforced_policy_except[each.key]
+  except_principals  = local.enforced_row_filter_except[each.key]
 
   when_condition = "not has_tag_value('classified', 'true')"
 
