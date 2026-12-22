@@ -135,9 +135,11 @@ than doing something quiet:
 ### Retired people groups
 
 `data users` and `ml-users` are no longer referenced by Terraform. `staff` is the
-people group now, nested in `analyst`, and every mart is read through its own
-`mart_<name>_readers` group. Membership on both retired groups is assigned in
-the console, so removing them is a console step, not a Terraform one:
+people group now, nested in `analyst`, so its members read every mart masked: a
+`mart_<name>_readers` group is how a service principal or an agent gets a
+single mart, not how a person reads one. Membership on both retired groups is
+assigned in the console, so removing them is a console step, not a Terraform
+one:
 
 - move anyone still in `data users` into `staff` (all 27 members are already
   there), then delete `ml-users` and `data users`;
