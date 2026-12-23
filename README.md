@@ -113,9 +113,9 @@ on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
 **One set of governance functions serves every catalog.** The raw and dev
-policies use `goodparty_data_catalog.governance.pseudonym`, `redact` and
-`no_rows`, the same functions as prod. A policy may use a function in another
-catalog, and the reader needs no grant on that catalog: a test with
+policies use `goodparty_data_catalog.governance.pseudonym_variant`,
+`redact_variant` and `no_rows`, the same functions as prod. A policy may use a
+function in another catalog, and the reader needs no grant on that catalog: a test with
 throwaway catalogs masked correctly through a view and on direct reads, for a
 reader holding nothing on the function's catalog. One copy means a value
 hashes alike everywhere and nothing can drift.
@@ -553,9 +553,11 @@ saved lookup or stored join key built on one.
 
 Three ABAC policies sit on `goodparty_data_catalog` and apply to the `analyst`
 role group only. Two are column masks: `mask_identifier` sends every column
-tagged `sensitive = identifier` through `governance.pseudonym`, and
+tagged `sensitive = identifier` through `governance.pseudonym_variant`, and
 `mask_confidential` sends every column tagged `sensitive = confidential` through
-`governance.redact`. Both skip a column that carries the `open` tag. The third,
+`governance.redact_variant`. Both are VARIANT-typed so a MAP, ARRAY or STRUCT
+column is masked rather than failing the query; the string `governance.pseudonym`
+stays for lookups. Both skip a column that carries the `open` tag. The third,
 `closed_until_classified`, is a row filter: a table that does not carry
 `classified = true` returns no rows.
 
