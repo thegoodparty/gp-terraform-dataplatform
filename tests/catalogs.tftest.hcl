@@ -346,6 +346,29 @@ run "dev_holds_personal_and_ci_work" {
   }
 }
 
+run "dev_sandbox_is_a_shared_scratch_schema" {
+  command = plan
+
+  assert {
+    condition     = databricks_schema.sandbox.catalog_name == databricks_catalog.dev.name && databricks_schema.sandbox.name == "sandbox"
+    error_message = "The scratch schema lives in the dev catalog, not prod."
+  }
+
+  assert {
+    condition     = databricks_schema.sandbox.owner == databricks_group.staff.display_name
+    error_message = "staff owns dev.sandbox, so a person added to staff can build there."
+  }
+
+  assert {
+    condition = length([for g in databricks_grants.sandbox_schema.grant : g if g.principal == databricks_group.staff.display_name]) == 1 && alltrue(flatten([
+      for g in databricks_grants.sandbox_schema.grant : [
+        for p in ["CREATE_TABLE", "MODIFY", "SELECT", "CREATE_VOLUME", "USE_SCHEMA"] : contains(g.privileges, p)
+      ] if g.principal == databricks_group.staff.display_name
+    ]))
+    error_message = "staff must hold one explicit grant on dev.sandbox, with create and modify, so a member can read and change a table another member created."
+  }
+}
+
 run "ingestion_pipelines_run_as_ingestor" {
   command = plan
 

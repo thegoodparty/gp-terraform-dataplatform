@@ -95,12 +95,22 @@ The metastore's grants are authoritative (`permissions.tf`). Attaching a new
 workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
-`dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks for `account users`,
-excepting only `pii_viewer`, so a tagged column built or copied there is masked
-the same way, and a table a schema's owner creates is readable by that owner and
-whoever the schema grants admit. Elevated work goes in a `pii_<user>` schema
-that only `pii_viewer` can read.
+`dev` holds a personal schema per user, a `ci_<pr>` schema per pull request (the
+latter created by dbt Cloud), and a shared `sandbox` schema. dev carries both
+masks for `account users`, excepting only `pii_viewer`, so a tagged column built
+or copied there is masked the same way, and a table a schema's owner creates is
+readable by that owner and whoever the schema grants admit. Elevated work goes in
+a `pii_<user>` schema that only `pii_viewer` can read.
+
+`dev.sandbox` is the one place a person builds without owning a schema. `staff`
+owns it and holds `USE_SCHEMA`, `SELECT`, `MODIFY`, `CREATE_TABLE`,
+`CREATE_VOLUME`, `CREATE_FUNCTION`, `CREATE_MODEL`, `READ_VOLUME`,
+`WRITE_VOLUME` and `EXECUTE` on it, so any member can create, read and change
+every table in the schema. The column masks match column tags only, so a column
+tagged `sensitive` in a sandbox table still reads hashed or null for a masked
+reader, and `pii_viewer` remains the only way to see it in the clear. An
+untagged column, such as one in an uploaded CSV, is open, so a sandbox table is
+readable by all of `staff` as soon as it exists.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.

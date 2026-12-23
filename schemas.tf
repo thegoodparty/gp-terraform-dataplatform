@@ -95,3 +95,50 @@ resource "databricks_schema" "marts" {
 }
 
 # raw.<source> schemas are in raw_sources.tf, one per source.
+
+# The shared scratch schema on dev: people build here without owning a schema,
+# and without a schema per person to clean up. staff owns it and can create
+# tables, volumes and functions; every member reads and writes every object in
+# it through the schema grants below. A column carrying a `sensitive` tag is
+# still masked; an untagged column is open, as it is anywhere else.
+resource "databricks_schema" "sandbox" {
+  catalog_name = databricks_catalog.dev.name
+  name         = "sandbox"
+  owner        = databricks_group.staff.display_name
+  comment      = "Shared scratch schema for people. Untagged columns are readable here; tagged columns stay masked."
+
+  properties = {
+    managed_by = "terraform"
+    purpose    = "sandbox"
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [databricks_grants.catalog_dev]
+}
+
+# The schema is owned by staff, so members already hold every privilege on it.
+# These grants make that explicit, and cover the tables a member creates, which
+# that member owns rather than the group: without them only the creator could
+# read or modify their own table.
+resource "databricks_grants" "sandbox_schema" {
+  schema = databricks_schema.sandbox.id
+
+  grant {
+    principal = databricks_group.staff.display_name
+    privileges = [
+      "USE_SCHEMA",
+      "SELECT",
+      "MODIFY",
+      "CREATE_TABLE",
+      "CREATE_VOLUME",
+      "CREATE_FUNCTION",
+      "CREATE_MODEL",
+      "READ_VOLUME",
+      "WRITE_VOLUME",
+      "EXECUTE",
+    ]
+  }
+}
