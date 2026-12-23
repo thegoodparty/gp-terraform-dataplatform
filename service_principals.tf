@@ -123,7 +123,7 @@ resource "databricks_service_principal_federation_policy" "product_analytics_git
   }
 }
 
-# Win and Serve product agent service principals. OAuth M2M credentials generated manually.
+# Product agent service principals. OAuth M2M credentials generated manually.
 resource "databricks_service_principal" "agent" {
   for_each     = local.agent_products
   provider     = databricks.account

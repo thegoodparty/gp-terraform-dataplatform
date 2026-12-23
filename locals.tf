@@ -4,17 +4,13 @@ locals {
 
   marts_map = { for mart in local.marts : mart.name => mart }
 
-  # Win and Serve product agents: mart, service principal, and warehouse (TDD DATA-1977).
+  # Product agents: mart, service principal, and warehouse. The win_agents mart
+  # stays without an agent identity; ai-infra still reads it.
   agent_products = {
     serve = {
       mart           = "serve_agents"
       sp_name        = "sp_serve_agent"
       warehouse_name = "wh-serve-agents"
-    }
-    win = {
-      mart           = "win_agents"
-      sp_name        = "sp_win_agent"
-      warehouse_name = "wh-win-agents"
     }
   }
 
