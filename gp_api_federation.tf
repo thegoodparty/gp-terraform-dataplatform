@@ -33,9 +33,8 @@ resource "databricks_secret_scope" "gp_api_federation" {
   name     = "gp-api-federation-${each.key}"
 }
 
-# One readers group per foreign catalog. Not nested into data users: the
-# catalog exposes users' personal data, so membership is assigned in the
-# console.
+# One readers group per foreign catalog. The catalog exposes users' personal
+# data, so membership is assigned in the console.
 resource "databricks_group" "gp_api_pg_readers" {
   for_each     = local.gp_api_federation
   provider     = databricks.account

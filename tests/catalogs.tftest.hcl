@@ -254,8 +254,8 @@ run "analyst_cannot_reach_raw" {
   }
 
   assert {
-    condition     = !anytrue([for k, v in local.raw_catalog_grants : v.principal == "account users" || v.principal == "data users"])
-    error_message = "The general reader groups must hold nothing on raw; it is where the unmasked values live."
+    condition     = !anytrue([for k, v in local.raw_catalog_grants : v.principal == "account users"])
+    error_message = "The general reader group must hold nothing on raw; it is where the unmasked values live."
   }
 
   assert {
@@ -615,14 +615,24 @@ run "the_amplitude_pipeline_runs_as_its_loader" {
 }
 
 
-# The dbt build promotes the scored models, so the group that used to register them
-# must not keep the rights to do it: an owner is what controls a model's versions.
-run "the_dbt_build_promotes_and_ml_users_loses_model_rights" {
+# The dbt build promotes the scored models, so no group left in Terraform may
+# carry model rights: an owner is what controls a model's versions.
+run "the_dbt_build_promotes_models_and_no_retired_group_holds_model_rights" {
   command = plan
 
   assert {
-    condition     = toset(databricks_grant.model_predictions_ml_users.privileges) == toset(["USE_SCHEMA"])
-    error_message = "ml-users must not keep CREATE_MODEL or CREATE_MODEL_VERSION on model_predictions; an owner controls a model."
+    condition     = toset(databricks_grant.model_predictions_transformer_create_model.privileges) == toset(["CREATE_MODEL"])
+    error_message = "transformer creates models for the build but must not version them; ownership of the 12 models controls that."
+  }
+
+  assert {
+    condition     = toset(databricks_grant.model_predictions_dbt_users.privileges) == toset(["USE_SCHEMA", "EXECUTE"])
+    error_message = "dbt-users keeps only what it needs to load the viability waterfall models."
+  }
+
+  assert {
+    condition     = toset(databricks_grant.sandbox_transformer.privileges) == toset(["EXECUTE"])
+    error_message = "transformer needs EXECUTE on sandbox to copy a model version out; the retired ml-users principal is gone."
   }
 }
 
@@ -1125,5 +1135,26 @@ run "data_engineers_always_assume_admin" {
   assert {
     condition     = length(databricks_access_control_rule_set.role_admin.grant_rules) == 2
     error_message = "admin's rule set holds the manager and the assumer rule, nothing else."
+  }
+}
+
+# data users and ml-users are retired: staff is the people group, nested in
+# analyst, and the marts are reached through their own reader groups.
+run "staff_is_the_people_group_and_the_retired_groups_are_gone" {
+  command = plan
+
+  assert {
+    condition     = databricks_group_member.staff_in_analyst.group_id == databricks_group.role_analyst.id && databricks_group_member.staff_in_analyst.member_id == databricks_group.staff.id
+    error_message = "staff is nested in analyst, so a person added there gets analyst and nothing else."
+  }
+
+  assert {
+    condition     = length(local.marts_map) == 7
+    error_message = "Every mart schema is still declared in config/marts.yaml; the retired shared_marts split is gone."
+  }
+
+  assert {
+    condition     = !anytrue([for k, v in local.raw_catalog_grants : contains(["data users", "ml-users"], v.principal)])
+    error_message = "The retired people groups hold nothing on raw."
   }
 }
