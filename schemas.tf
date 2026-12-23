@@ -116,7 +116,12 @@ resource "databricks_schema" "sandbox" {
     prevent_destroy = true
   }
 
-  depends_on = [databricks_grants.catalog_dev]
+  # staff is an account-level group; it can only own the schema once the
+  # workspace assignment exists, and the reference to the group orders nothing.
+  depends_on = [
+    databricks_grants.catalog_dev,
+    databricks_mws_permission_assignment.staff,
+  ]
 }
 
 # The schema is owned by staff, so members already hold every privilege on it.
