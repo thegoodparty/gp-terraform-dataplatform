@@ -49,6 +49,9 @@ locals {
     anthropic = {
       comment = "Claude Enterprise Analytics feeds landed by the Astro loader"
     }
+    stripe = {
+      comment = "Stripe payments and billing objects landed by the extract_stripe DAG. Customer PII: names, emails, phone numbers and billing addresses."
+    }
   }
 }
 
