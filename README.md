@@ -74,10 +74,13 @@ dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
 prod view over a raw table is masked for analyst by the raw policy. There is no
 row filter, and a table a loader drops and recreates loses its column tags until
-the next prod build re-tags it: in that window its columns match no mask, so a
-reader holding a raw grant sees them in the clear. `dbt_cloud`, `pii_viewer`,
-`transformer` and `ingestor` hold SELECT on raw, and the per-source `_ingestor`
-roles hold `USE_CATALOG` only. `ingest_observer` reads the CDC event logs
+the next prod build re-tags it. In that window its columns match no mask, so
+anyone who reaches them reads them in the clear: a direct reader with a raw
+grant, and `analyst` through a prod view over the raw table, since the policies
+match only on tags that are no longer there. The raw SELECT holders are
+`dbt_cloud`, `pii_viewer`, `transformer` and `ingest_observer` (the last on the
+two CDC event-log tables only); `ingestor` holds MODIFY, not SELECT, and the
+per-source `_ingestor` roles hold `USE_CATALOG` only. `ingest_observer` reads the CDC event logs
 (`raw.gp_api.gp_api_cdc_event_log` and the dev one) through its own table grants,
 and stays subject to the column masks like everyone else.
 
