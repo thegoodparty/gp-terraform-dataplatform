@@ -7,8 +7,8 @@
 locals {
   governed_tags = {
     sensitive = {
-      description = "Column sensitivity. identifier is hashed for a masked reader, confidential is nulled."
-      values      = ["identifier", "confidential"]
+      description = "Column sensitivity. identifier is hashed for a masked reader, confidential is nulled, confidential_keys masks only the person-bearing keys of a JSON blob."
+      values      = ["identifier", "confidential", "confidential_keys"]
     }
     classified = {
       description = "Set on a table once it has been reviewed, so the unclassified row filter lets it through."

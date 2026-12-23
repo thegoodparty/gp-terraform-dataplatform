@@ -392,7 +392,7 @@ ABAC policy can match on it without trusting every writer to spell the value.
 
 | Tag key | Allowed values | Goes on | Propagation |
 | ------- | -------------- | ------- | ----------- |
-| `sensitive` | `identifier`, `confidential` | columns | on, default `confidential` |
+| `sensitive` | `identifier`, `confidential`, `confidential_keys` | columns | on, default `confidential` |
 | `classified` | `true` | tables | on, default `true` |
 | `open` | `true` | columns | off |
 
@@ -555,7 +555,11 @@ Three ABAC policies sit on `goodparty_data_catalog` and apply to the `analyst`
 role group only. Two are column masks: `mask_identifier` sends every column
 tagged `sensitive = identifier` through `governance.pseudonym`, and
 `mask_confidential` sends every column tagged `sensitive = confidential` through
-`governance.redact`. Both skip a column that carries the `open` tag. The third,
+`governance.redact`. A column tagged `sensitive = confidential_keys` is a JSON
+object (a MAP in raw, a JSON string downstream): `mask_confidential_keys` sends
+it through `governance.redact_keys_variant`, which hashes the identifier keys,
+nulls the confidential keys, and leaves the rest readable. All three skip a
+column that carries the `open` tag. The third,
 `closed_until_classified`, is a row filter: a table that does not carry
 `classified = true` returns no rows.
 

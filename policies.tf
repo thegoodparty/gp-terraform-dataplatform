@@ -29,6 +29,11 @@ locals {
       condition     = "has_tag_value('sensitive', 'confidential') and not has_tag('open')"
       function_name = "redact"
     }
+    mask_confidential_keys = {
+      comment       = "In a JSON blob tagged sensitive=confidential_keys, hash the identifier keys and null the confidential keys, leaving the rest readable."
+      condition     = "has_tag_value('sensitive', 'confidential_keys') and not has_tag('open')"
+      function_name = "redact_keys_variant"
+    }
   }
 
   # Data engineers build and debug dbt as themselves, and the masks blank the

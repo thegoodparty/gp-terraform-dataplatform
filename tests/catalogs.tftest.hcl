@@ -952,8 +952,8 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   }
 
   assert {
-    condition     = length(databricks_policy_info.enforced_mask_columns) == 4
-    error_message = "raw and dev each carry both column masks."
+    condition     = length(databricks_policy_info.enforced_mask_columns) == 6
+    error_message = "raw and dev each carry all three column masks."
   }
 
   assert {
