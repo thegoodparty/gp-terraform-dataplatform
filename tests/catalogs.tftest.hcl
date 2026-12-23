@@ -959,9 +959,9 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   assert {
     condition = alltrue([
       for k, p in databricks_policy_info.enforced_mask_columns :
-      startswith(p.column_mask.function_name, "goodparty_data_catalog.governance.")
+      contains(["goodparty_data_catalog.governance.pseudonym_variant", "goodparty_data_catalog.governance.redact_variant"], p.column_mask.function_name)
     ])
-    error_message = "Every catalog's masks use the one set of prod governance functions, so a value hashes alike everywhere."
+    error_message = "Every catalog's masks use the one set of prod VARIANT governance functions, so a value hashes alike everywhere and complex columns mask instead of erroring."
   }
 
   assert {

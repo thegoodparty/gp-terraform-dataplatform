@@ -22,12 +22,12 @@ locals {
     mask_identifier = {
       comment       = "Hash every column tagged sensitive=identifier, unless it carries the open tag."
       condition     = "has_tag_value('sensitive', 'identifier') and not has_tag('open')"
-      function_name = "pseudonym"
+      function_name = "pseudonym_variant"
     }
     mask_confidential = {
       comment       = "Null every column tagged sensitive=confidential, unless it carries the open tag."
       condition     = "has_tag_value('sensitive', 'confidential') and not has_tag('open')"
-      function_name = "redact"
+      function_name = "redact_variant"
     }
   }
 
