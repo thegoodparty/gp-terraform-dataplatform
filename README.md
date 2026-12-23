@@ -415,9 +415,9 @@ enforces, and nothing flows downstream.
 a value that is already there, and dbt re-sets its tags on every build. So
 `dbt_cloud` holds `roles/tagPolicy.assigner` on all three tags, granted in
 `governed_tags.tf` through each tag's rule set. `staff` holds it on `classified`
-only, because a schema owner must classify a scratch table before the row
-filter lets their own rows through; object ownership supplies the APPLY TAG on
-the table. `sensitive` and `open` stay dbt-only. That rule set is
+only, because a schema owner may still want to classify their own table; object
+ownership supplies the APPLY TAG on the table. `sensitive` and `open` stay
+dbt-only. That rule set is
 authoritative: the creator's `roles/tagPolicy.manager` entry is declared there
 too, because leaving it out would drop it on the next apply. Adding another
 principal means another `grant_rules` block in that file, not a grant in the
@@ -697,7 +697,7 @@ Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 ├── gp_api_federation.tf       # gp-api Postgres federation (foreign catalogs)
 ├── outputs.tf                 # Terraform outputs
 ├── permissions.tf             # Databricks grants
-├── policies.tf                # the analyst masking and row-filter policies
+├── policies.tf                # the analyst column-mask policies
 ├── provider.tf                # Provider configuration
 ├── schemas.tf                 # Databricks schemas
 ├── variables.tf               # Input variables

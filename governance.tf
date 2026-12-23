@@ -8,7 +8,7 @@
 resource "databricks_schema" "governance" {
   catalog_name = databricks_catalog.main.name
   name         = "governance"
-  comment      = "Masking and row-filter functions used by ABAC policies, plus the versioned pseudonym salt."
+  comment      = "Masking functions used by the ABAC policies, plus the versioned pseudonym salt."
 
   properties = {
     managed_by = "terraform"
