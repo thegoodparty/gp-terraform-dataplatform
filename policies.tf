@@ -1,5 +1,6 @@
-# The analyst masking policies. Three per catalog: identifiers hashed,
-# confidential values nulled, and every table nobody has classified closed.
+# The analyst masking policies. Four per catalog: identifiers hashed,
+# confidential values nulled, person-bearing keys of JSON blobs hidden, and every
+# table nobody has classified closed.
 #
 # The function bodies live in gp-data-platform and are built by dbt, not here. A
 # policy that names a missing function fails to create, and a function or
