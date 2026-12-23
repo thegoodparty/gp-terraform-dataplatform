@@ -11,7 +11,7 @@ locals {
       values      = ["identifier", "confidential"]
     }
     classified = {
-      description = "Set on a table once it has been reviewed, so the unclassified row filter lets it through."
+      description = "Set on a table once it has been reviewed. Kept for the dbt build that still writes it; no policy reads it."
       values      = ["true"]
     }
     open = {
@@ -41,10 +41,10 @@ resource "databricks_tag_policy" "governed" {
 # re-setting a value that is already there, and dbt re-sets its tags on every
 # build, so the build principal must hold it from the moment the tag exists.
 #
-# A schema owner also needs ASSIGN to classify their own table, alongside the
-# object ownership that grants APPLY TAG. So staff may assign `classified`, and
-# only that: `sensitive` and `open` stay a reviewed dbt change. A tag rule set
-# is authoritative, so every grant is declared here.
+# staff may assign `classified` so a schema owner can classify their own table
+# (object ownership grants APPLY TAG on the object); `sensitive` and `open` stay
+# a reviewed dbt change. A tag rule set is authoritative, so every grant is
+# declared here.
 #
 # Only tag rule sets are managed here: group rule sets stay out of Terraform.
 #

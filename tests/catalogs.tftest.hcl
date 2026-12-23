@@ -1021,6 +1021,26 @@ run "ingest_observer_stays_masked_on_raw" {
   }
 }
 
+run "staff_may_classify_their_own_tables_and_nothing_else" {
+  command = plan
+
+  # ASSIGN on the tag policy plus ownership (APPLY TAG on the object) is what
+  # lets a schema owner classify a scratch table. `sensitive` and `open` are a
+  # reviewed dbt change only: assigning one would unmask or reclassify a column.
+  assert {
+    condition     = [for r in databricks_access_control_rule_set.governed["classified"].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id, databricks_group.staff.acl_principal_id])]
+    error_message = "staff may assign classified and only classified; dbt assigns it too."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["sensitive", "open"] :
+      [for r in databricks_access_control_rule_set.governed[k].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id])]
+    ])
+    error_message = "Only dbt may assign sensitive or open."
+  }
+}
+
 run "the_classified_tag_survives_for_the_dbt_build" {
   command = plan
 

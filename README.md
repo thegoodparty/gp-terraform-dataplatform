@@ -73,10 +73,13 @@ in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
 dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
 prod view over a raw table is masked for analyst by the raw policy. There is no
-row filter: a table a loader drops and recreates is readable at once through the
-grants, with its tagged columns still masked. `ingest_observer` reads the CDC
-event logs (`raw.gp_api.gp_api_cdc_event_log` and the dev one) through its own
-table grants, and stays subject to the column masks like everyone else.
+row filter, and a table a loader drops and recreates loses its column tags until
+the next prod build re-tags it: in that window its columns match no mask, so a
+reader holding a raw grant sees them in the clear. `dbt_cloud`, `pii_viewer`,
+`transformer` and `ingestor` hold SELECT on raw, and the per-source `_ingestor`
+roles hold `USE_CATALOG` only. `ingest_observer` reads the CDC event logs
+(`raw.gp_api.gp_api_cdc_event_log` and the dev one) through its own table grants,
+and stays subject to the column masks like everyone else.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -479,22 +482,15 @@ Two rules about that table:
   to debug. Agents here run on a person's login, which can read it, and the
   models behind them are third-party. Every verification reads a count or a
   length instead.
-- **Its `classified` tag is the open question below, not a settled rule.** An
-  earlier version of this section said "never tag it `classified`" on the grounds
-  that it "must stay closed to every masked principal". That reason is already
-  untrue as a reason: while the salt was untagged, analyst's catalog-wide
-  `SELECT` reached it but the row filter returned no rows. It is now tagged
-  (below), so analyst can read it directly. That is a known exposure, not a
-  settled rule.
+- **The salt is readable by every masked reader, and that is a known exposure.**
+  `analyst` holds catalog-wide `SELECT`, so it reaches the salt directly. A
+  masked reader with a list of candidate emails can reverse every identifier
+  hash, and nothing in the masks closes that.
 
-**The salt is readable by every masked reader, and that is a known exposure.**
-`analyst` holds catalog `SELECT` and reaches `governance.pseudonym_salt` directly,
-so a masked reader with a list of candidate emails can reverse every identifier
-hash. Nothing in the masks closes that. The fix is to hold the salt as a Unity
-Catalog secret, read by a Python UDF that declares it in a `SECRETS` clause and
-so reads it with the function owner's rights. Callers then need only `EXECUTE`,
-and a SQL wrapper over that UDF is what the policy applies. That changes the
-mask function, which dbt builds.
+**How to close it.** Hold the salt as a Unity Catalog secret, read by a Python
+UDF that declares it in a `SECRETS` clause and so reads it with the function
+owner's rights. Callers then need only `EXECUTE`, and a SQL wrapper over that UDF
+is what the policy applies. That changes the mask function, which dbt builds.
 
 To rotate, change the `1` to the next version in both the `select` and the
 `not exists` test, run it, then point `pseudonym` at the new version: insert the
