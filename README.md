@@ -110,7 +110,11 @@ every table in the schema. The column masks match column tags only, so a column
 tagged `sensitive` in a sandbox table still reads hashed or null for a masked
 reader, and `pii_viewer` remains the only way to see it in the clear. An
 untagged column, such as one in an uploaded CSV, is open, so a sandbox table is
-readable by all of `staff` as soon as it exists.
+readable by all of `staff` as soon as it exists. That includes a derived column
+a `pii_viewer` session writes there with `CREATE TABLE AS SELECT`: a computed
+value carries no `sensitive` tag, so it lands in the clear and the whole group
+can read it. Clear work belongs in a `pii_<user>` schema, which only `pii_viewer`
+can read; `dev.sandbox` is for work that is already safe to share with `staff`.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
