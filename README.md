@@ -72,14 +72,11 @@ to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
 in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
 dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
-prod view over a raw table is masked for analyst by the raw policy. Raw also
-carries the `closed_until_classified` row filter: the prod dbt hook classifies
-every table the sources declare, so a raw table a loader drops and recreates
-stays empty for masked readers until the next prod build re-tags it. The row
-filter alone also excepts `ingest_observer`, because its CDC event logs
-(`raw.gp_api.gp_api_cdc_event_log` and the dev one) are not dbt sources and must
-stay readable by Grafana. That role holds SELECT on nothing else in raw, and
-stays subject to the column masks.
+prod view over a raw table is masked for analyst by the raw policy. There is no
+row filter: a table a loader drops and recreates is readable at once through the
+grants, with its tagged columns still masked. `ingest_observer` reads the CDC
+event logs (`raw.gp_api.gp_api_cdc_event_log` and the dev one) through its own
+table grants, and stays subject to the column masks like everyone else.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -99,12 +96,11 @@ workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
 `dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks and the
-`closed_until_classified` row filter for `account users`, excepting only
-`pii_viewer`, so a tagged table built or copied there is masked the same way. A
-dev table with no lineage, such as an uploaded CSV, stays empty until its
-schema owner tags it `classified`. Elevated work goes in a `pii_<user>`
-schema that only `pii_viewer` can read.
+the latter created by dbt Cloud. dev carries both masks for `account users`,
+excepting only `pii_viewer`, so a tagged column built or copied there is masked
+the same way, and a table a schema's owner creates is readable by that owner and
+whoever the schema grants admit. Elevated work goes in a `pii_<user>` schema
+that only `pii_viewer` can read.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
@@ -113,8 +109,8 @@ on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
 **One set of governance functions serves every catalog.** The raw and dev
-policies use `goodparty_data_catalog.governance.pseudonym`, `redact` and
-`no_rows`, the same functions as prod. A policy may use a function in another
+policies use `goodparty_data_catalog.governance.pseudonym` and `redact`, the
+same functions as prod. A policy may use a function in another
 catalog, and the reader needs no grant on that catalog: a test with
 throwaway catalogs masked correctly through a view and on direct reads, for a
 reader holding nothing on the function's catalog. One copy means a value
@@ -491,57 +487,14 @@ Two rules about that table:
   (below), so analyst can read it directly. That is a known exposure, not a
   settled rule.
 
-**The salt table versus the unclassified row filter. Read this before trusting a
-masked read.**
-
-`pseudonym` reads `governance.pseudonym_salt` in a subquery. Unity Catalog checks
-access to a table read inside a function against the function's owner, but
-evaluates policies against the **querying user**. `closed_until_classified`
-applies to every table in the catalog that does not carry `classified = true`.
-Without that tag on the salt table, the subquery is filtered to no rows for an
-`analyst` session and `pseudonym` returns null for every input, silently: no
-error, and every join on a hashed email stops matching. The tag is on now; see
-below.
-
-Note which way the filter runs. The row filter is
-`not has_tag_value('classified', 'true')`, so `classified = true` is what
-**exempts** a table. Leaving the salt untagged is what breaks the mask; tagging
-it is what fixes it. That is the opposite of what intuition suggests, and it is
-the reason the old "never tag it" rule was worth re-reading rather than copying.
-
-Two ways out, and the choice is deliberate:
-
-1. **Tag `pseudonym_salt` `classified = true`.** One tag assignment on one
-   Terraform-owned table. The subquery then reads, and the identifier mask works.
-   The cost is nil beyond what already exists: the policies apply only to
-   `analyst`, and `analyst` already reaches this table through catalog `SELECT`.
-2. **Exempt it by a dedicated tag rather than by `classified`,** for example a
-   table-level `open = true` with the row filter widened to
-   `not has_tag_value('classified', 'true') and not has_tag_value('open', 'true')`.
-   More moving parts, and `open` does not propagate, so the exemption stays local
-   to the object it is set on.
-
-Option 1 is applied. The tag was set by hand on 2026-11-24, after the masking
-verification below, and `governance.tf` now manages it as
-`databricks_entity_tag_assignment.pseudonym_salt_classified`, so a later change
-cannot drop it silently. With the tag on, `system.query.history` showed no
-`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY` error from 2026-12-03 to
-2026-12-17, while masked prod readers ran queries that read the salt. The raw and
-dev masks call the same function, so they rely on the same tag.
-
-**This is a known exposure.** The tag lifts the filter for direct selects too, so
-every masked reader can read the salt today, and with it reverse identifier
-hashes. It stays until the salt moves out of analyst's reach, as described next.
-
-Both options open the salt to every masked reader, because lifting the row
-filter lifts it for direct selects too, and a salt with a list of candidate
-emails reverses every identifier hash. Before the tag, the masking
-verification saw the failure: identifier columns on `gp_api_voters` errored for
-analyst with `UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
-closed is to hold it as a Unity Catalog secret, read by a Python UDF that declares
-it in a `SECRETS` clause and so reads it with the function owner's rights. Callers
-then need only `EXECUTE`, and a SQL wrapper over that UDF is what the policy
-applies. That changes the mask function, which dbt builds.
+**The salt is readable by every masked reader, and that is a known exposure.**
+`analyst` holds catalog `SELECT` and reaches `governance.pseudonym_salt` directly,
+so a masked reader with a list of candidate emails can reverse every identifier
+hash. Nothing in the masks closes that. The fix is to hold the salt as a Unity
+Catalog secret, read by a Python UDF that declares it in a `SECRETS` clause and
+so reads it with the function owner's rights. Callers then need only `EXECUTE`,
+and a SQL wrapper over that UDF is what the policy applies. That changes the
+mask function, which dbt builds.
 
 To rotate, change the `1` to the next version in both the `select` and the
 `not exists` test, run it, then point `pseudonym` at the new version: insert the
@@ -551,13 +504,13 @@ saved lookup or stored join key built on one.
 
 ### The analyst masking policies
 
-Three ABAC policies sit on `goodparty_data_catalog` and apply to the `analyst`
-role group only. Two are column masks: `mask_identifier` sends every column
-tagged `sensitive = identifier` through `governance.pseudonym`, and
-`mask_confidential` sends every column tagged `sensitive = confidential` through
-`governance.redact`. Both skip a column that carries the `open` tag. The third,
-`closed_until_classified`, is a row filter: a table that does not carry
-`classified = true` returns no rows.
+Two ABAC column masks sit on `goodparty_data_catalog` and apply to the `analyst`
+role group only: `mask_identifier` sends every column tagged
+`sensitive = identifier` through `governance.pseudonym`, and `mask_confidential`
+sends every column tagged `sensitive = confidential` through `governance.redact`.
+Both skip a column that carries the `open` tag. There is no row filter: roles
+decide who reaches a table, and the masks decide what a masked reader sees in
+the columns they do reach.
 
 Each names `analyst` in `TO` and `pii_viewer` in `EXCEPT`. The roles nest like
 this (`roles.tf`):
@@ -591,10 +544,8 @@ exemption is raw-only (`policies_raw_dev.tf`), so its merges see clear keys.
 **The first members are the platform admins.** `admin group` sits in `ingestor`
 so its members can set up ingestion pipelines that write raw, and `ingestor` is
 nested in `analyst`, so every policy here applies to them, `github-action`
-included. A table nobody has classified returns them no rows, and that is most
-of the catalog today, so an empty admin query is not missing data. A member of
-`admin group` who needs clear values on prod needs the `admin` role or
-`pii_viewer` as well.
+included, so a member of `admin group` who needs clear values on prod needs the
+`admin` role or `pii_viewer` as well.
 
 **The order matters, and it is a hard order.** The functions must exist before
 the policies are created, because a policy names one and a missing function
@@ -614,10 +565,9 @@ neither can a developer's own identity. Lookups go through the roles by design:
 a person runs as `analyst` and calls `governance.pseudonym('someone@example.org')`
 from there.
 
-**One hazard to know before trusting a masked read.** See "The salt table versus
-the unclassified row filter" above: the salt table is unfiltered today, which is
-exactly what would make `pseudonym` return null inside an analyst session. The
-masking verification measures a masked identifier's length before it trusts
+**One hazard to know before trusting a masked read.** See "The salt table" above:
+every masked reader can read the salt, so a masked identifier can be reversed.
+The masking verification measures a masked identifier's length before it trusts
 anything else.
 
 **dbt replaces the functions on every prod build.** `models/governance/` builds

@@ -1,5 +1,6 @@
-# The analyst masking policies. Three per catalog: identifiers hashed,
-# confidential values nulled, and every table nobody has classified closed.
+# The analyst masking policies: identifiers hashed and confidential values
+# nulled. Roles decide who reaches a table; the masks decide what a masked
+# reader sees in it.
 #
 # The function bodies live in gp-data-platform and are built by dbt, not here. A
 # policy that names a missing function fails to create, and a function or
@@ -76,32 +77,3 @@ resource "databricks_policy_info" "mask_columns" {
   ]
 }
 
-# The row filter, on the table tag rather than on a column. A table with no
-# classified tag returns no rows, so a new source lands closed and a table dbt
-# just built stays closed until its tags propagate.
-resource "databricks_policy_info" "closed_until_classified" {
-  on_securable_type     = "CATALOG"
-  on_securable_fullname = databricks_catalog.main.name
-  name                  = "closed_until_classified"
-  comment               = "A table returns no rows until it carries classified=true."
-
-  policy_type        = "POLICY_TYPE_ROW_FILTER"
-  for_securable_type = "TABLE"
-  to_principals      = [databricks_group.role_analyst.display_name]
-  except_principals  = local.policy_except_principals
-
-  when_condition = "not has_tag_value('classified', 'true')"
-
-  row_filter = {
-    function_name = "${databricks_catalog.main.name}.${databricks_schema.governance.name}.no_rows"
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  depends_on = [
-    databricks_grants.catalog_main,
-    databricks_grants.governance,
-  ]
-}

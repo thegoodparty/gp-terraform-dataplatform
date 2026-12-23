@@ -55,17 +55,15 @@ resource "databricks_sql_table" "pseudonym_salt" {
   }
 }
 
-# pseudonym reads the salt in a subquery, and Unity Catalog evaluates the
-# closed_until_classified row filter on that read for the querying user. An
-# untagged salt reads as no rows, so every identifier mask, on prod, raw and dev
-# alike, returns null or errors. The tag was set by hand on 2026-11-24; this pins
-# it so nothing can drop it silently.
+# The tag is kept after the row filter was dropped, so this stack and the dbt
+# build that still writes `classified` agree on the tag's existence. It no longer
+# changes what a reader can see: analyst reaches the salt through catalog SELECT
+# anyway.
 #
-# KNOWN EXPOSURE: the tag also lifts the filter for direct selects, and analyst
-# holds catalog SELECT, so every masked reader (and any agent on their login) can
-# read the salt and, with a list of candidate emails, reverse identifier hashes.
-# The row filter was the only barrier. The fix is to move the salt out of
-# analyst's reach, behind a UC secret (README); until then this is the trade.
+# KNOWN EXPOSURE: analyst holds catalog SELECT, so every masked reader (and any
+# agent on their login) can read the salt and, with a list of candidate emails,
+# reverse identifier hashes. The fix is to move the salt out of analyst's reach,
+# behind a UC secret (README); until then this is the trade.
 resource "databricks_entity_tag_assignment" "pseudonym_salt_classified" {
   entity_type = "tables"
   entity_name = "${databricks_catalog.main.name}.${databricks_schema.governance.name}.${databricks_sql_table.pseudonym_salt.name}"
