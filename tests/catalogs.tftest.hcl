@@ -770,13 +770,8 @@ run "the_techspeed_pipeline_runs_as_its_loader" {
   }
 }
 
-run "the_techspeed_sheet_stays_paused_and_incremental" {
+run "the_techspeed_sheet_job_stays_incremental" {
   command = plan
-
-  assert {
-    condition     = databricks_job.techspeed_gdrive.schedule[0].pause_status == "PAUSED"
-    error_message = "The TechSpeed scheduled job is on release hold until the preflight and validation gates pass."
-  }
 
   assert {
     condition     = databricks_job.techspeed_gdrive.task[0].pipeline_task[0].full_refresh == false

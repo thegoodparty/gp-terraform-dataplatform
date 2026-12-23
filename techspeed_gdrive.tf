@@ -117,9 +117,7 @@ resource "databricks_job" "techspeed_gdrive" {
   schedule {
     quartz_cron_expression = "0 0 11,23 * * ?"
     timezone_id            = "UTC"
-    # Unpause in its own change, after one manual update under the widened
-    # filter lands no duplicate November rows.
-    pause_status = "PAUSED"
+    pause_status           = "UNPAUSED"
   }
 
   task {
