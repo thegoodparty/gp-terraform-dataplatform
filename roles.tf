@@ -123,6 +123,15 @@ resource "databricks_group_member" "airflow_in_pii_viewer" {
   member_id = databricks_service_principal.airflow[each.key].id
 }
 
+# icp-finder matches people to HubSpot contacts by email, so it reads in the
+# clear. A direct member, like the airflow principals, because it cannot assume
+# a role yet.
+resource "databricks_group_member" "icp_finder_in_pii_viewer" {
+  provider  = databricks.account
+  group_id  = databricks_group.role_pii_viewer.id
+  member_id = databricks_service_principal.icp_finder.id
+}
+
 # delegate (Swarm and the PR reviewer) reads prod masked, as analyst.
 resource "databricks_group_member" "delegate_in_analyst" {
   provider  = databricks.account
