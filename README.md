@@ -72,14 +72,20 @@ to raw for `account users`, excepting `pii_viewer` (and the `transformer` nested
 in it) and the loaders, which must merge on clear keys. Unlike prod, raw and
 dev do not except `data-engineers`: an engineer elevates to `pii_viewer` to
 read them in the clear. Unity Catalog evaluates the policy on the table underneath a view, so a
-prod view over a raw table is masked for analyst by the raw policy. Raw also
-carries the `closed_until_classified` row filter: the prod dbt hook classifies
-every table the sources declare, so a raw table a loader drops and recreates
-stays empty for masked readers until the next prod build re-tags it. The row
-filter alone also excepts `ingest_observer`, because its CDC event logs
-(`raw.gp_api.gp_api_cdc_event_log` and the dev one) are not dbt sources and must
-stay readable by Grafana. That role holds SELECT on nothing else in raw, and
-stays subject to the column masks.
+prod view over a raw table is masked for analyst by the raw policy. There is no
+row filter, and a table a loader drops and recreates loses its column tags until
+the next prod build re-tags it: the prod dbt hook re-stamps every missing declared
+column on each run, and the prod build runs twice daily, so the gap is at most
+about half a day. In that window its columns match no mask, so anyone who reaches
+them reads them in the clear: a direct reader with a raw grant, and `analyst`
+through a prod view over the raw table, since the policies match only on tags
+that are no longer there. A loader does not tag on recreate, and no alert covers
+the window. The raw SELECT holders are
+`dbt_cloud`, `pii_viewer`, `transformer` and `ingest_observer` (the last on the
+two CDC event-log tables only); `ingestor` holds MODIFY, not SELECT, and the
+per-source `_ingestor` roles hold `USE_CATALOG` only. `ingest_observer` reads the CDC event logs
+(`raw.gp_api.gp_api_cdc_event_log` and the dev one) through its own table grants,
+and stays subject to the column masks like everyone else.
 
 Each raw source has one writer. `raw_sources.tf` gives every source a role,
 `<source>_ingestor`, that owns `raw.<source>`, and a service principal,
@@ -98,13 +104,26 @@ The metastore's grants are authoritative (`permissions.tf`). Attaching a new
 workspace gives its `_workspace_admins_*` group metastore grants, and the next
 apply revokes them unless that group is added to `local.metastore_grants` first.
 
-`dev` holds a personal schema per user and a `ci_<pr>` schema per pull request,
-the latter created by dbt Cloud. dev carries both masks and the
-`closed_until_classified` row filter for `account users`, excepting only
-`pii_viewer`, so a tagged table built or copied there is masked the same way. A
-dev table with no lineage, such as an uploaded CSV, stays empty until its
-schema owner tags it `classified`. Elevated work goes in a `pii_<user>`
-schema that only `pii_viewer` can read.
+`dev` holds a personal schema per user, a `ci_<pr>` schema per pull request (the
+latter created by dbt Cloud), and a shared `sandbox` schema. dev carries both
+masks for `account users`, excepting only `pii_viewer`, so a tagged column built
+or copied there is masked the same way, and a table a schema's owner creates is
+readable by that owner and whoever the schema grants admit. Elevated work goes in
+a `pii_<user>` schema that only `pii_viewer` can read.
+
+`dev.sandbox` is the one place a person builds without owning a schema. `staff`
+owns it and holds `USE_SCHEMA`, `SELECT`, `MODIFY`, `CREATE_TABLE`,
+`CREATE_VOLUME`, `CREATE_FUNCTION`, `CREATE_MODEL`, `READ_VOLUME`,
+`WRITE_VOLUME` and `EXECUTE` on it, so any member can create, read and change
+every table in the schema. The column masks match column tags only, so a column
+tagged `sensitive` in a sandbox table still reads hashed or null for a masked
+reader, and `pii_viewer` remains the only way to see it in the clear. An
+untagged column, such as one in an uploaded CSV, is open, so a sandbox table is
+readable by all of `staff` as soon as it exists. That includes a derived column
+a `pii_viewer` session writes there with `CREATE TABLE AS SELECT`: a computed
+value carries no `sensitive` tag, so it lands in the clear and the whole group
+can read it. Clear work belongs in a `pii_<user>` schema, which only `pii_viewer`
+can read; `dev.sandbox` is for work that is already safe to share with `staff`.
 
 Both catalogs' grants are listed in one table each in `permissions.tf` rather
 than as individual blocks, so who reaches raw is a list a reviewer can read.
@@ -113,8 +132,8 @@ on raw, the general reader groups hold nothing on raw, and the roles that build
 can create the schemas they need on dev.
 
 **One set of governance functions serves every catalog.** The raw and dev
-policies use `goodparty_data_catalog.governance.pseudonym`, `redact` and
-`no_rows`, the same functions as prod. A policy may use a function in another
+policies use `goodparty_data_catalog.governance.pseudonym` and `redact`, the
+same functions as prod. A policy may use a function in another
 catalog, and the reader needs no grant on that catalog: a test with
 throwaway catalogs masked correctly through a view and on direct reads, for a
 reader holding nothing on the function's catalog. One copy means a value
@@ -416,9 +435,9 @@ enforces, and nothing flows downstream.
 a value that is already there, and dbt re-sets its tags on every build. So
 `dbt_cloud` holds `roles/tagPolicy.assigner` on all three tags, granted in
 `governed_tags.tf` through each tag's rule set. `staff` holds it on `classified`
-only, because a schema owner must classify a scratch table before the row
-filter lets their own rows through; object ownership supplies the APPLY TAG on
-the table. `sensitive` and `open` stay dbt-only. That rule set is
+only, because a schema owner may still want to classify their own table; object
+ownership supplies the APPLY TAG on the table. `sensitive` and `open` stay
+dbt-only. That rule set is
 authoritative: the creator's `roles/tagPolicy.manager` entry is declared there
 too, because leaving it out would drop it on the next apply. Adding another
 principal means another `grant_rules` block in that file, not a grant in the
@@ -483,65 +502,15 @@ Two rules about that table:
   to debug. Agents here run on a person's login, which can read it, and the
   models behind them are third-party. Every verification reads a count or a
   length instead.
-- **Its `classified` tag is the open question below, not a settled rule.** An
-  earlier version of this section said "never tag it `classified`" on the grounds
-  that it "must stay closed to every masked principal". That reason is already
-  untrue as a reason: while the salt was untagged, analyst's catalog-wide
-  `SELECT` reached it but the row filter returned no rows. It is now tagged
-  (below), so analyst can read it directly. That is a known exposure, not a
-  settled rule.
+- **The salt is readable by every masked reader, and that is a known exposure.**
+  `analyst` holds catalog-wide `SELECT`, so it reaches the salt directly. A
+  masked reader with a list of candidate emails can reverse every identifier
+  hash, and nothing in the masks closes that.
 
-**The salt table versus the unclassified row filter. Read this before trusting a
-masked read.**
-
-`pseudonym` reads `governance.pseudonym_salt` in a subquery. Unity Catalog checks
-access to a table read inside a function against the function's owner, but
-evaluates policies against the **querying user**. `closed_until_classified`
-applies to every table in the catalog that does not carry `classified = true`.
-Without that tag on the salt table, the subquery is filtered to no rows for an
-`analyst` session and `pseudonym` returns null for every input, silently: no
-error, and every join on a hashed email stops matching. The tag is on now; see
-below.
-
-Note which way the filter runs. The row filter is
-`not has_tag_value('classified', 'true')`, so `classified = true` is what
-**exempts** a table. Leaving the salt untagged is what breaks the mask; tagging
-it is what fixes it. That is the opposite of what intuition suggests, and it is
-the reason the old "never tag it" rule was worth re-reading rather than copying.
-
-Two ways out, and the choice is deliberate:
-
-1. **Tag `pseudonym_salt` `classified = true`.** One tag assignment on one
-   Terraform-owned table. The subquery then reads, and the identifier mask works.
-   The cost is nil beyond what already exists: the policies apply only to
-   `analyst`, and `analyst` already reaches this table through catalog `SELECT`.
-2. **Exempt it by a dedicated tag rather than by `classified`,** for example a
-   table-level `open = true` with the row filter widened to
-   `not has_tag_value('classified', 'true') and not has_tag_value('open', 'true')`.
-   More moving parts, and `open` does not propagate, so the exemption stays local
-   to the object it is set on.
-
-Option 1 is applied. The tag was set by hand on 2026-11-24, after the masking
-verification below, and `governance.tf` now manages it as
-`databricks_entity_tag_assignment.pseudonym_salt_classified`, so a later change
-cannot drop it silently. With the tag on, `system.query.history` showed no
-`UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY` error from 2026-12-03 to
-2026-12-17, while masked prod readers ran queries that read the salt. The raw and
-dev masks call the same function, so they rely on the same tag.
-
-**This is a known exposure.** The tag lifts the filter for direct selects too, so
-every masked reader can read the salt today, and with it reverse identifier
-hashes. It stays until the salt moves out of analyst's reach, as described next.
-
-Both options open the salt to every masked reader, because lifting the row
-filter lifts it for direct selects too, and a salt with a list of candidate
-emails reverses every identifier hash. Before the tag, the masking
-verification saw the failure: identifier columns on `gp_api_voters` errored for
-analyst with `UNSUPPORTED_NESTED_ROW_OR_COLUMN_ACCESS_POLICY`. The way out that keeps the salt
-closed is to hold it as a Unity Catalog secret, read by a Python UDF that declares
-it in a `SECRETS` clause and so reads it with the function owner's rights. Callers
-then need only `EXECUTE`, and a SQL wrapper over that UDF is what the policy
-applies. That changes the mask function, which dbt builds.
+**How to close it.** Hold the salt as a Unity Catalog secret, read by a Python
+UDF that declares it in a `SECRETS` clause and so reads it with the function
+owner's rights. Callers then need only `EXECUTE`, and a SQL wrapper over that UDF
+is what the policy applies. That changes the mask function, which dbt builds.
 
 To rotate, change the `1` to the next version in both the `select` and the
 `not exists` test, run it, then point `pseudonym` at the new version: insert the
@@ -551,13 +520,13 @@ saved lookup or stored join key built on one.
 
 ### The analyst masking policies
 
-Three ABAC policies sit on `goodparty_data_catalog` and apply to the `analyst`
-role group only. Two are column masks: `mask_identifier` sends every column
-tagged `sensitive = identifier` through `governance.pseudonym`, and
-`mask_confidential` sends every column tagged `sensitive = confidential` through
-`governance.redact`. Both skip a column that carries the `open` tag. The third,
-`closed_until_classified`, is a row filter: a table that does not carry
-`classified = true` returns no rows.
+Two ABAC column masks sit on `goodparty_data_catalog` and apply to the `analyst`
+role group only: `mask_identifier` sends every column tagged
+`sensitive = identifier` through `governance.pseudonym`, and `mask_confidential`
+sends every column tagged `sensitive = confidential` through `governance.redact`.
+Both skip a column that carries the `open` tag. There is no row filter: roles
+decide who reaches a table, and the masks decide what a masked reader sees in
+the columns they do reach.
 
 Each names `analyst` in `TO` and `pii_viewer` in `EXCEPT`. The roles nest like
 this (`roles.tf`):
@@ -591,10 +560,8 @@ exemption is raw-only (`policies_raw_dev.tf`), so its merges see clear keys.
 **The first members are the platform admins.** `admin group` sits in `ingestor`
 so its members can set up ingestion pipelines that write raw, and `ingestor` is
 nested in `analyst`, so every policy here applies to them, `github-action`
-included. A table nobody has classified returns them no rows, and that is most
-of the catalog today, so an empty admin query is not missing data. A member of
-`admin group` who needs clear values on prod needs the `admin` role or
-`pii_viewer` as well.
+included, so a member of `admin group` who needs clear values on prod needs the
+`admin` role or `pii_viewer` as well.
 
 **The order matters, and it is a hard order.** The functions must exist before
 the policies are created, because a policy names one and a missing function
@@ -614,10 +581,9 @@ neither can a developer's own identity. Lookups go through the roles by design:
 a person runs as `analyst` and calls `governance.pseudonym('someone@example.org')`
 from there.
 
-**One hazard to know before trusting a masked read.** See "The salt table versus
-the unclassified row filter" above: the salt table is unfiltered today, which is
-exactly what would make `pseudonym` return null inside an analyst session. The
-masking verification measures a masked identifier's length before it trusts
+**One hazard to know before trusting a masked read.** See "The salt table" above:
+every masked reader can read the salt, so a masked identifier can be reversed.
+The masking verification measures a masked identifier's length before it trusts
 anything else.
 
 **dbt replaces the functions on every prod build.** `models/governance/` builds
@@ -751,7 +717,7 @@ Reusable workflows (`tf-plan.yaml`, `tf-apply.yaml`) are called by the above.
 ├── gp_api_federation.tf       # gp-api Postgres federation (foreign catalogs)
 ├── outputs.tf                 # Terraform outputs
 ├── permissions.tf             # Databricks grants
-├── policies.tf                # the analyst masking and row-filter policies
+├── policies.tf                # the analyst column-mask policies
 ├── provider.tf                # Provider configuration
 ├── schemas.tf                 # Databricks schemas
 ├── variables.tf               # Input variables

@@ -346,6 +346,29 @@ run "dev_holds_personal_and_ci_work" {
   }
 }
 
+run "dev_sandbox_is_a_shared_scratch_schema" {
+  command = plan
+
+  assert {
+    condition     = databricks_schema.sandbox.catalog_name == databricks_catalog.dev.name && databricks_schema.sandbox.name == "sandbox"
+    error_message = "The scratch schema lives in the dev catalog, not prod."
+  }
+
+  assert {
+    condition     = databricks_schema.sandbox.owner == databricks_group.staff.display_name
+    error_message = "staff owns dev.sandbox, so a person added to staff can build there."
+  }
+
+  assert {
+    condition = length([for g in databricks_grants.sandbox_schema.grant : g if g.principal == databricks_group.staff.display_name]) == 1 && alltrue(flatten([
+      for g in databricks_grants.sandbox_schema.grant : [
+        for p in ["CREATE_TABLE", "MODIFY", "SELECT", "CREATE_VOLUME", "USE_SCHEMA"] : contains(g.privileges, p)
+      ] if g.principal == databricks_group.staff.display_name
+    ]))
+    error_message = "staff must hold one explicit grant on dev.sandbox, with create and modify, so a member can read and change a table another member created."
+  }
+}
+
 run "ingestion_pipelines_run_as_ingestor" {
   command = plan
 
@@ -992,45 +1015,32 @@ run "raw_and_dev_mask_everyone_but_the_clear_readers" {
   }
 }
 
-run "the_raw_and_dev_row_filters_are_on" {
+run "no_row_filter_closes_a_table" {
   command = plan
 
+  # Roles decide who reaches a table; the masks only shape what a masked reader
+  # sees in a column. A row filter would be a third policy, in the local and in
+  # the output that names them.
   assert {
-    condition     = keys(databricks_policy_info.enforced_closed_until_classified) == ["dev", "raw"]
-    error_message = "Both raw and dev close tables until they carry classified=true."
+    condition     = keys(local.column_mask_policies) == ["mask_confidential", "mask_identifier"]
+    error_message = "Only the two column masks may be defined; no row filter closes a table."
   }
 
   assert {
-    condition = alltrue([
-      for k, p in databricks_policy_info.enforced_closed_until_classified :
-      p.row_filter.function_name == "goodparty_data_catalog.governance.no_rows"
-      && p.when_condition == "not has_tag_value('classified', 'true')"
-    ])
-    error_message = "The row filter returns no rows until the table is classified."
+    condition     = length(databricks_policy_info.mask_columns) == 2 && output.analyst_policy_names == ["mask_confidential", "mask_identifier"]
+    error_message = "analyst is covered by the two column masks and nothing else."
   }
 }
 
-run "grafana_reads_the_cdc_event_logs_unclassified" {
+run "ingest_observer_stays_masked_on_raw" {
   command = plan
-
-  # ingest_observer holds SELECT on the raw gp_api_cdc_event_log tables, which no
-  # source declares, so the row filter must not close them to it.
-  assert {
-    condition     = contains(databricks_policy_info.enforced_closed_until_classified["raw"].except_principals, databricks_group.role_ingest_observer.display_name)
-    error_message = "ingest_observer must read the CDC event logs while they carry no classified tag."
-  }
-
-  assert {
-    condition     = !contains(databricks_policy_info.enforced_closed_until_classified["dev"].except_principals, databricks_group.role_ingest_observer.display_name)
-    error_message = "ingest_observer has no dev access to except."
-  }
 
   assert {
     condition = alltrue([
       for k, p in databricks_policy_info.enforced_mask_columns :
       !contains(p.except_principals, databricks_group.role_ingest_observer.display_name)
     ])
-    error_message = "ingest_observer stays masked; only its read of unclassified event logs needs an exception."
+    error_message = "ingest_observer stays masked; it reads the CDC event logs through grants, not a policy exception."
   }
 }
 
@@ -1038,10 +1048,11 @@ run "staff_may_classify_their_own_tables_and_nothing_else" {
   command = plan
 
   # ASSIGN on the tag policy plus ownership (APPLY TAG on the object) is what
-  # lets a schema owner classify a scratch table.
+  # lets a schema owner classify a scratch table. `sensitive` and `open` are a
+  # reviewed dbt change only: assigning one would unmask or reclassify a column.
   assert {
     condition     = [for r in databricks_access_control_rule_set.governed["classified"].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id, databricks_group.staff.acl_principal_id])]
-    error_message = "staff must be able to assign classified, or a dev table's owner cannot read it."
+    error_message = "staff may assign classified and only classified; dbt assigns it too."
   }
 
   assert {
@@ -1049,7 +1060,18 @@ run "staff_may_classify_their_own_tables_and_nothing_else" {
       for k in ["sensitive", "open"] :
       [for r in databricks_access_control_rule_set.governed[k].grant_rules : r.principals if r.role == "roles/tagPolicy.assigner"] == [toset([data.databricks_service_principal.dbt_cloud.acl_principal_id])]
     ])
-    error_message = "Only dbt may assign sensitive or open; classifying a scratch table is not a license to reclassify a column."
+    error_message = "Only dbt may assign sensitive or open."
+  }
+}
+
+run "the_classified_tag_survives_for_the_dbt_build" {
+  command = plan
+
+  # This stack and the dbt build still writing `classified` have to agree the tag
+  # exists; the policies that consumed it are gone.
+  assert {
+    condition     = contains(keys(local.governed_tags), "classified") && databricks_entity_tag_assignment.pseudonym_salt_classified.entity_name == "goodparty_data_catalog.governance.pseudonym_salt" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_key == "classified"
+    error_message = "The classified tag and the salt's assignment stay until the dbt build stops writing it."
   }
 }
 
@@ -1058,27 +1080,13 @@ run "raw_and_dev_except_no_engineer_group" {
 
   # Engineers read raw and dev in the clear only by elevating to pii_viewer.
   assert {
-    condition = alltrue(concat(
-      [for k, p in databricks_policy_info.enforced_mask_columns : !contains(p.except_principals, "data-engineers")],
-      [for k, p in databricks_policy_info.enforced_closed_until_classified : !contains(p.except_principals, "data-engineers")],
-    ))
+    condition     = alltrue([for k, p in databricks_policy_info.enforced_mask_columns : !contains(p.except_principals, "data-engineers")])
     error_message = "raw and dev must not except data-engineers; engineers elevate to pii_viewer."
   }
 
   assert {
     condition     = alltrue([for k, p in databricks_policy_info.enforced_mask_columns : contains(p.except_principals, "pii_viewer")])
     error_message = "pii_viewer stays excepted on raw and dev."
-  }
-}
-
-run "the_pseudonym_salt_is_classified" {
-  command = plan
-
-  # Without it the row filter empties the salt for the querying user, and every
-  # identifier mask, prod, raw and dev, nulls or errors.
-  assert {
-    condition     = databricks_entity_tag_assignment.pseudonym_salt_classified.entity_name == "goodparty_data_catalog.governance.pseudonym_salt" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_key == "classified" && databricks_entity_tag_assignment.pseudonym_salt_classified.tag_value == "true"
-    error_message = "The pseudonym salt must carry classified=true, or the masks that call pseudonym break."
   }
 }
 
